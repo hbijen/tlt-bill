@@ -4,6 +4,8 @@ import type {
   AuthUser,
   Client,
   ClientContact,
+  Expense,
+  ExpenseSummary,
   InviteCode,
   Invoice,
   LedgerEntry,
@@ -11,6 +13,7 @@ import type {
   Payment,
   Product,
   Quote,
+  ReportData,
   SessionRecord,
   Settings,
 } from '../lib/types';
@@ -150,6 +153,16 @@ export function useDashboard() {
           fyCount: number;
           allTimePaise: number;
           allTimeCount: number;
+        };
+        expenses: {
+          thisMonth: ExpenseSummary;
+          fy: ExpenseSummary;
+        };
+        profit: {
+          thisMonthOperatingPaise: number;
+          fyOperatingPaise: number;
+          thisMonthNetCashPaise: number;
+          fyNetCashPaise: number;
         };
         outstanding: { totalPaise: number; count: number };
         counts: { invoices: number; openQuotes: number; clients: number; products: number };
@@ -294,6 +307,8 @@ export function useInvoice(id: string | undefined) {
         contacts: ClientContact[];
         payments: Payment[];
         quote: { id: string; number: string; issue_date: string } | null;
+        expenses: Expense[];
+        fulfillment_cost_paise: number;
       }>(`/api/invoices/${id}`),
   });
 }
@@ -511,5 +526,131 @@ export function useUploadPdfMutation() {
       qc.invalidateQueries({ queryKey: ['payments'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
+  });
+}
+
+export function useExpenses(params: {
+  q?: string;
+  type?: string;
+  category?: string;
+  from?: string;
+  to?: string;
+  invoiceId?: string;
+  limit?: number;
+  offset?: number;
+}) {
+  const sp = new URLSearchParams();
+  if (params.q) sp.set('q', params.q);
+  if (params.type && params.type !== 'all') sp.set('type', params.type);
+  if (params.category) sp.set('category', params.category);
+  if (params.from) sp.set('from', params.from);
+  if (params.to) sp.set('to', params.to);
+  if (params.invoiceId) sp.set('invoiceId', params.invoiceId);
+  sp.set('limit', String(params.limit ?? 80));
+  sp.set('offset', String(params.offset ?? 0));
+  return useQuery({
+    queryKey: ['expenses', sp.toString()],
+    queryFn: () =>
+      apiFetch<{ expenses: Expense[]; total: number; summary: ExpenseSummary }>(
+        `/api/expenses?${sp.toString()}`
+      ),
+  });
+}
+
+export function useExpenseMeta() {
+  return useQuery({
+    queryKey: ['expenses', 'meta'],
+    queryFn: () =>
+      apiFetch<{ vendors: string[]; categories: { category: string; expense_type: string }[] }>(
+        '/api/expenses/meta'
+      ),
+    staleTime: 60_000,
+  });
+}
+
+export function useCreateExpenseMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      expense_type: Expense['expense_type'];
+      category: string;
+      title: string;
+      vendor_name?: string | null;
+      amount_paise: number;
+      expense_date: string;
+      payment_mode: Expense['payment_mode'];
+      reference?: string | null;
+      invoice_id?: string | null;
+      quantity?: number | null;
+      unit?: string | null;
+      notes?: string | null;
+    }) =>
+      apiFetch<{ expense: Expense }>('/api/expenses', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
+export function useUpdateExpenseMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      payload: Partial<Expense> & {
+        id: string;
+      }
+    ) =>
+      apiFetch<{ expense: Expense }>(`/api/expenses/${payload.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
+export function useDeleteExpenseMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/expenses/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
+export function useUploadExpenseReceiptMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { id: string; file: File }) =>
+      apiUploadBinary<{ receipt_url: string }>(
+        `/api/expenses/${payload.id}/receipt`,
+        payload.file,
+        payload.file.type || 'image/jpeg'
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['expenses'] });
+      qc.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+}
+
+export function useReports(params: { from?: string; to?: string }) {
+  const sp = new URLSearchParams();
+  if (params.from) sp.set('from', params.from);
+  if (params.to) sp.set('to', params.to);
+  return useQuery({
+    queryKey: ['reports', sp.toString()],
+    queryFn: () => apiFetch<ReportData>(`/api/reports?${sp.toString()}`),
   });
 }

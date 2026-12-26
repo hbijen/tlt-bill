@@ -115,3 +115,52 @@ export const QUOTE_STATUS_LABELS: Record<string, string> = {
   converted: 'Converted',
   cancelled: 'Cancelled',
 };
+
+export type ExpenseType = 'ingredient' | 'fulfillment' | 'operating' | 'capital';
+
+export const EXPENSE_TYPE_LABELS: Record<ExpenseType, string> = {
+  ingredient: 'Ingredient',
+  fulfillment: 'Fulfillment',
+  operating: 'Operating',
+  capital: 'Capital',
+};
+
+export const EXPENSE_CATEGORIES: Record<ExpenseType, string[]> = {
+  ingredient: [
+    'Dairy & Cream',
+    'Chocolate & Cocoa',
+    'Flour & Dry Goods',
+    'Eggs & Produce',
+    'Fruit & Toppings',
+    'Packaging & Boxes',
+    'Savory / Meat / Fillings',
+    'Flavourings & Spices',
+  ],
+  fulfillment: [
+    'Delivery / Transport',
+    'Custom Toppers / Boxes',
+    'Ribbons & Gift Wrap',
+    'Ice Packs / Cold Chain',
+    'Order Packaging',
+  ],
+  operating: [
+    'Electricity',
+    'Gas / Fuel',
+    'Rent',
+    'Staff / Helper',
+    'Internet & Phone',
+    'Cleaning & Maintenance',
+    'Marketing & Ads',
+    'Software & Fees',
+  ],
+  capital: [
+    'Oven & Appliances',
+    'Bakeware & Moulds',
+    'Refrigeration',
+    'Mixer & Kitchen Tools',
+    'Furniture & Setup',
+    'Electronics / POS',
+  ],
+};
+
+export const INGREDIENT_UNITS = ['kg', 'g', 'L', 'ml', 'pcs', 'pack', 'box', 'tray', 'dozen'];

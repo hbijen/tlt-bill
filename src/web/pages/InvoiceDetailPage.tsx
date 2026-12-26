@@ -4,17 +4,22 @@ import {
   ArrowLeft,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Loader2,
+  Plus,
   ReceiptText,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import {
+  EXPENSE_TYPE_LABELS,
   formatDateIN,
   formatINR,
   formatINRPlain,
   PAYMENT_MODE_LABELS,
 } from '../../shared/format';
 import {
+  useDeleteExpenseMutation,
   useDeleteInvoiceMutation,
   useInvoice,
   useSettings,
@@ -23,6 +28,7 @@ import { renderAndUploadInvoicePdf } from '../pdf/pdfService';
 import { StatusBadge } from '../components/StatusBadge';
 import { ShareDocumentBar } from '../components/ShareDocumentBar';
 import { MarkPaidModal } from '../components/MarkPaidModal';
+import { ExpenseModal } from '../components/ExpenseModal';
 
 export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -30,7 +36,9 @@ export function InvoiceDetailPage() {
   const { data, isLoading, error } = useInvoice(id);
   const { data: settingsData } = useSettings();
   const deleteInvoice = useDeleteInvoiceMutation();
+  const deleteExpense = useDeleteExpenseMutation();
   const [showPayModal, setShowPayModal] = useState(false);
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
 
   if (isLoading) {
     return (
@@ -48,7 +56,8 @@ export function InvoiceDetailPage() {
     );
   }
 
-  const { invoice, items, client, payments, quote } = data;
+  const { invoice, items, client, payments, quote, expenses = [], fulfillment_cost_paise = 0 } = data;
+  const orderMarginPaise = invoice.total_paise - fulfillment_cost_paise;
   const canPay = invoice.status !== 'cancelled' && invoice.balance_paise > 0;
 
   async function handleDelete() {
@@ -127,6 +136,7 @@ export function InvoiceDetailPage() {
         clientName={client.name}
         clientPhone={client.phone}
         hasPdfInR2={Boolean(invoice.pdf_r2_key)}
+        pdfGeneratedAt={invoice.pdf_generated_at}
         filename={`${invoice.number}.pdf`}
         messageText={
           invoice.balance_paise > 0
@@ -330,11 +340,94 @@ export function InvoiceDetailPage() {
         )}
       </section>
 
+      {/* Order Fulfillment Expenses */}
+      <section className="rounded-2xl bg-white border border-[#E6DDD0] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#E6DDD0] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#3B2314] flex items-center gap-2">
+              <Wallet className="w-4 h-4 text-[#C65D3B]" /> Order Expenses ({expenses.length})
+            </h2>
+            {fulfillment_cost_paise > 0 && (
+              <p className="text-xs text-[#7C6A5C] mt-0.5 tabular-nums">
+                Cost: <strong className="text-[#3B2314]">{formatINR(fulfillment_cost_paise)}</strong>
+                {' · '}
+                Est. Margin:{' '}
+                <strong className={orderMarginPaise >= 0 ? 'text-emerald-700' : 'text-rose-600'}>
+                  {formatINR(orderMarginPaise)}
+                </strong>
+              </p>
+            )}
+          </div>
+          <button
+            onClick={() => setShowExpenseModal(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-[#FAF7F2] border border-[#E6DDD0] px-2.5 py-1.5 text-xs font-semibold text-[#3B2314] hover:bg-[#F1ECE3] cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Add Order Expense
+          </button>
+        </div>
+        {expenses.length === 0 ? (
+          <div className="px-5 py-5 text-center text-xs text-[#7C6A5C]">
+            No fulfillment expenses linked to this order yet.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F1ECE3]">
+            {expenses.map((exp) => (
+              <div
+                key={exp.id}
+                className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-[#FAF7F2]/60"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-[#2A1A10]">{exp.title}</p>
+                  <p className="text-xs text-[#7C6A5C]">
+                    {EXPENSE_TYPE_LABELS[exp.expense_type]} · {exp.category} ·{' '}
+                    {formatDateIN(exp.expense_date)}
+                    {exp.vendor_name ? ` · ${exp.vendor_name}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm font-bold text-[#3B2314] tabular-nums">
+                    {formatINR(exp.amount_paise)}
+                  </span>
+                  {exp.receipt_r2_key && (
+                    <a
+                      href={`/api/expenses/${exp.id}/receipt`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] p-1.5 text-[#3B2314] hover:bg-[#F1ECE3]"
+                      title="View bill"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  <button
+                    onClick={() => {
+                      if (confirm(`Delete expense "${exp.title}"?`)) deleteExpense.mutate(exp.id);
+                    }}
+                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
       {showPayModal && (
         <MarkPaidModal
           invoice={invoice}
           client={client}
           onClose={() => setShowPayModal(false)}
+        />
+      )}
+
+      {showExpenseModal && (
+        <ExpenseModal
+          defaultType="fulfillment"
+          defaultInvoiceId={invoice.id}
+          defaultInvoiceLabel={`${invoice.number} · ${client.name}`}
+          onClose={() => setShowExpenseModal(false)}
         />
       )}
     </div>

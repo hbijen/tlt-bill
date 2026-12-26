@@ -21,6 +21,7 @@ import {
   useUpdateSettingsMutation,
   useUploadLogoMutation,
 } from '../hooks/useApi';
+import { PwaInstallCard } from '../components/PwaInstallCard';
 import type { AuthUser, Settings } from '../lib/types';
 
 export function SettingsPage({ user }: { user: AuthUser }) {
@@ -113,14 +114,6 @@ export function SettingsPage({ user }: { user: AuthUser }) {
           <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#3B2314]">
             Settings
           </h1>
-          <div className="flex gap-3 mt-1 text-xs md:hidden">
-            <Link to="/quotes" className="underline text-[#C65D3B]">
-              Quotes
-            </Link>
-            <Link to="/products" className="underline text-[#C65D3B]">
-              Menu / Catalog
-            </Link>
-          </div>
         </div>
 
         <div className="flex gap-1.5">
@@ -150,7 +143,9 @@ export function SettingsPage({ user }: { user: AuthUser }) {
       </div>
 
       {tab === 'business' ? (
-        <form onSubmit={handleSaveBusiness} className="space-y-5">
+        <div className="space-y-5">
+          <PwaInstallCard variant="settings" />
+          <form onSubmit={handleSaveBusiness} className="space-y-5">
           <section className="rounded-2xl bg-white border border-[#E6DDD0] p-5 space-y-4">
             <div className="flex items-center gap-4">
               <img
@@ -306,7 +301,8 @@ export function SettingsPage({ user }: { user: AuthUser }) {
               <Save className="w-4 h-4" /> Save Settings
             </button>
           </div>
-        </form>
+          </form>
+        </div>
       ) : (
         <div className="space-y-5">
           {/* Generate One-Time Invite Code */}

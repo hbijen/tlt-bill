@@ -24,7 +24,7 @@ async function streamPdfFromR2(storage: R2Bucket, key: string | null, filename: 
   const headers = new Headers();
   headers.set('content-type', 'application/pdf');
   headers.set('content-disposition', `inline; filename="${safeFilename(filename)}"`);
-  headers.set('cache-control', 'private, max-age=300');
+  headers.set('cache-control', 'no-store, no-cache, must-revalidate');
   return new Response(obj.body, { status: 200, headers });
 }
 

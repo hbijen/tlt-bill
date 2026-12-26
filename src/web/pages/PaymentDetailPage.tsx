@@ -71,6 +71,7 @@ export function PaymentDetailPage() {
         clientName={client.name}
         clientPhone={client.phone}
         hasPdfInR2={Boolean(payment.receipt_r2_key)}
+        pdfGeneratedAt={payment.receipt_generated_at}
         filename={`RCP-${payment.number}.pdf`}
         messageText={`Hi ${client.name}, thank you for your payment of ${formatINRPlain(payment.amount_paise)}${invNums ? ` towards ${invNums}` : ''}. Here is your receipt (RCP-${payment.number}) from Twinkle Little Tart.`}
         onEnsurePdf={async () => {

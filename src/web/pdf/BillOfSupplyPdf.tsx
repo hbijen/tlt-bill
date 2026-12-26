@@ -169,6 +169,11 @@ const styles = StyleSheet.create({
     borderTopWidth: 0.6,
     borderTopColor: '#E6DDD0',
   },
+  footerDeclaration: {
+    fontSize: 7,
+    color: '#9A8B7E',
+    marginBottom: 4,
+  },
   footer: {
     position: 'absolute',
     bottom: 24,
@@ -250,13 +255,6 @@ export function BillOfSupplyPdf({ kind, doc, items, client, settings, logoUrl }:
             ) : null}
           </View>
         </View>
-
-        {/* GST Composition Declaration */}
-        {settings.gst_regime === 'composition' && settings.composition_declaration ? (
-          <View style={styles.gstBanner}>
-            <Text>{settings.composition_declaration}</Text>
-          </View>
-        ) : null}
 
         {/* Bill To / Event Meta */}
         <View style={styles.billToRow}>
@@ -365,7 +363,12 @@ export function BillOfSupplyPdf({ kind, doc, items, client, settings, logoUrl }:
           </View>
         ) : null}
 
-        <Text style={styles.footer}>{footerText}</Text>
+        <View style={styles.footer} fixed>
+          {isInvoice && settings.gst_regime === 'composition' && settings.composition_declaration ? (
+            <Text style={styles.footerDeclaration}>{settings.composition_declaration}</Text>
+          ) : null}
+          <Text>{footerText}</Text>
+        </View>
       </Page>
     </Document>
   );

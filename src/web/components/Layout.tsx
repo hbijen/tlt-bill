@@ -1,32 +1,61 @@
-import React from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   CakeSlice,
+  ChevronDown,
   CreditCard,
   FileSpreadsheet,
   FileText,
   Home,
   LogOut,
+  MoreHorizontal,
   Plus,
   Settings,
   Users,
+  Wallet,
+  X,
 } from 'lucide-react';
 import { useLogoutMutation } from '../hooks/useApi';
+import { PwaInstallCard } from './PwaInstallCard';
 import type { AuthUser } from '../lib/types';
 
-const NAV_ITEMS = [
-  { to: '/', label: 'Dashboard', icon: Home, end: true },
-  { to: '/invoices', label: 'Invoices', icon: FileText },
-  { to: '/quotes', label: 'Quotes', icon: FileSpreadsheet },
-  { to: '/payments', label: 'Receipts', icon: CreditCard },
+const MAIN_NAV = [
+  { to: '/', label: 'Home', icon: Home, end: true },
+  { to: '/invoices', label: 'Bills', icon: FileText },
+  { to: '/expenses', label: 'Expenses', icon: Wallet },
+  { to: '/reports', label: 'Reports', icon: BarChart3 },
+];
+
+const MORE_NAV = [
   { to: '/clients', label: 'Clients', icon: Users },
-  { to: '/products', label: 'Menu', icon: CakeSlice },
+  { to: '/payments', label: 'Receipts', icon: CreditCard },
+  { to: '/quotes', label: 'Quotes', icon: FileSpreadsheet },
+  { to: '/products', label: 'Menu / Catalog', icon: CakeSlice },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
+const MORE_PATHS = MORE_NAV.map((item) => item.to);
+
 export function Layout({ user }: { user: AuthUser }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const logout = useLogoutMutation();
+
+  const isOnMoreRoute = MORE_PATHS.some(
+    (p) => location.pathname === p || location.pathname.startsWith(p + '/')
+  );
+
+  const [desktopMoreOpen, setDesktopMoreOpen] = useState(isOnMoreRoute);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  useEffect(() => {
+    if (isOnMoreRoute) setDesktopMoreOpen(true);
+  }, [isOnMoreRoute]);
+
+  useEffect(() => {
+    setMobileMoreOpen(false);
+  }, [location.pathname]);
 
   async function handleLogout() {
     await logout.mutateAsync();
@@ -64,7 +93,7 @@ export function Layout({ user }: { user: AuthUser }) {
         </div>
 
         <nav className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+          {MAIN_NAV.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -81,6 +110,48 @@ export function Layout({ user }: { user: AuthUser }) {
               {label}
             </NavLink>
           ))}
+
+          {/* More collapsible group */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setDesktopMoreOpen((o) => !o)}
+              className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
+                isOnMoreRoute && !desktopMoreOpen
+                  ? 'bg-white/15 text-white'
+                  : 'text-[#E6D5C3] hover:bg-white/8 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <MoreHorizontal className="w-4 h-4 shrink-0" />
+                More
+              </span>
+              <ChevronDown
+                className={`w-4 h-4 transition-transform ${desktopMoreOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+
+            {desktopMoreOpen && (
+              <div className="mt-0.5 ml-3 pl-3 border-l border-white/15 space-y-0.5">
+                {MORE_NAV.map(({ to, label, icon: Icon }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    className={({ isActive }) =>
+                      `flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition ${
+                        isActive
+                          ? 'bg-white/15 text-white'
+                          : 'text-[#E6D5C3] hover:bg-white/8 hover:text-white'
+                      }`
+                    }
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {label}
+                  </NavLink>
+                ))}
+              </div>
+            )}
+          </div>
         </nav>
 
         <div className="p-3 border-t border-white/10 flex items-center justify-between gap-2">
@@ -129,21 +200,60 @@ export function Layout({ user }: { user: AuthUser }) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:pl-60 pb-20 md:pb-8">
+      <main className="flex-1 md:pl-60 pb-[calc(5rem+env(safe-area-inset-bottom))] md:pb-8">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+          <PwaInstallCard variant="banner" />
           <Outlet />
         </div>
       </main>
 
+      {/* Mobile More Menu Sheet */}
+      {mobileMoreOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] flex items-end"
+          onClick={() => setMobileMoreOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-3xl bg-white border-t border-[#E6DDD0] shadow-2xl pb-[calc(5rem+env(safe-area-inset-bottom))] pt-2 px-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1 pb-3 border-b border-[#F1ECE3]">
+              <p className="font-display text-base font-semibold text-[#3B2314]">More</p>
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen(false)}
+                className="p-1.5 rounded-full hover:bg-[#F1ECE3] text-[#7C6A5C] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="py-2 grid grid-cols-1 divide-y divide-[#F1ECE3]">
+              {MORE_NAV.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  onClick={() => setMobileMoreOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3.5 px-2 py-3.5 rounded-xl text-sm font-semibold transition ${
+                      isActive ? 'text-[#C65D3B] bg-[#FAF7F2]' : 'text-[#2A1A10] hover:bg-[#FAF7F2]'
+                    }`
+                  }
+                >
+                  <span className="w-9 h-9 rounded-xl bg-[#FAF7F2] border border-[#E6DDD0] flex items-center justify-center shrink-0">
+                    <Icon className="w-4 h-4 text-[#3B2314]" />
+                  </span>
+                  {label}
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#E6DDD0] grid grid-cols-5 px-1 py-1.5 shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
-        {[
-          { to: '/', label: 'Home', icon: Home, end: true },
-          { to: '/invoices', label: 'Bills', icon: FileText },
-          { to: '/payments', label: 'Receipts', icon: CreditCard },
-          { to: '/clients', label: 'Clients', icon: Users },
-          { to: '/settings', label: 'More', icon: Settings },
-        ].map(({ to, label, icon: Icon, end }) => (
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white border-t border-[#E6DDD0] grid grid-cols-5 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
+        {MAIN_NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
@@ -158,6 +268,17 @@ export function Layout({ user }: { user: AuthUser }) {
             {label}
           </NavLink>
         ))}
+
+        <button
+          type="button"
+          onClick={() => setMobileMoreOpen((o) => !o)}
+          className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-lg text-[10px] font-semibold cursor-pointer ${
+            mobileMoreOpen || isOnMoreRoute ? 'text-[#C65D3B]' : 'text-[#7C6A5C]'
+          }`}
+        >
+          <MoreHorizontal className="w-5 h-5" />
+          More
+        </button>
       </nav>
     </div>
   );

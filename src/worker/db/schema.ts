@@ -337,3 +337,33 @@ export const ledgerEntries = sqliteTable(
     ),
   })
 );
+
+export const expenses = sqliteTable(
+  'expenses',
+  {
+    id: text('id').primaryKey(),
+    expense_type: text('expense_type').notNull(), // 'ingredient' | 'fulfillment' | 'operating' | 'capital'
+    category: text('category').notNull(),
+    title: text('title').notNull(),
+    vendor_name: text('vendor_name'),
+    amount_paise: integer('amount_paise').notNull(),
+    expense_date: text('expense_date').notNull(),
+    payment_mode: text('payment_mode').notNull().default('upi'), // 'upi' | 'cash' | 'bank_transfer' | 'card' | 'other'
+    reference: text('reference'),
+    invoice_id: text('invoice_id').references(() => invoices.id, { onDelete: 'set null' }),
+    quantity: real('quantity'),
+    unit: text('unit'),
+    notes: text('notes'),
+    receipt_r2_key: text('receipt_r2_key'),
+    receipt_content_type: text('receipt_content_type'),
+    deleted_at: text('deleted_at'),
+    created_at: text('created_at').notNull(),
+    updated_at: text('updated_at').notNull(),
+  },
+  (table) => ({
+    dateIdx: index('idx_expenses_date').on(table.expense_date),
+    typeIdx: index('idx_expenses_type').on(table.expense_type),
+    invoiceIdx: index('idx_expenses_invoice').on(table.invoice_id),
+    vendorIdx: index('idx_expenses_vendor').on(table.vendor_name),
+  })
+);

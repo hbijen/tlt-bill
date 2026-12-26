@@ -25,8 +25,18 @@ dashboard.get('/', async (c) => {
   const monthStart = `${today.slice(0, 7)}-01`;
   const fy = currentIndianFYRange(today);
 
-  const [monthRev, fyRev, allTimeRev, unpaidStats, counts, unpaidList, recentInvoices, recentPayments] =
-    await Promise.all([
+  const [
+    monthRev,
+    fyRev,
+    allTimeRev,
+    unpaidStats,
+    counts,
+    unpaidList,
+    recentInvoices,
+    recentPayments,
+    monthExp,
+    fyExp,
+  ] = await Promise.all([
       c.env.DB.prepare(
         `SELECT COALESCE(SUM(amount_paise), 0) AS total_paise, COUNT(*) AS cnt
          FROM payments
@@ -92,17 +102,76 @@ dashboard.get('/', async (c) => {
          ORDER BY p.payment_date DESC, p.created_at DESC
          LIMIT 8`
       ).all(),
+      c.env.DB.prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN expense_type = 'ingredient' THEN amount_paise ELSE 0 END), 0) AS ingredient_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'fulfillment' THEN amount_paise ELSE 0 END), 0) AS fulfillment_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'operating' THEN amount_paise ELSE 0 END), 0) AS operating_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'capital' THEN amount_paise ELSE 0 END), 0) AS capital_paise,
+           COALESCE(SUM(CASE WHEN LOWER(category) = 'electricity' THEN amount_paise ELSE 0 END), 0) AS electricity_paise,
+           COALESCE(SUM(amount_paise), 0) AS total_paise
+         FROM expenses
+         WHERE deleted_at IS NULL AND expense_date >= ? AND expense_date <= ?`
+      )
+        .bind(monthStart, today)
+        .first<any>(),
+      c.env.DB.prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN expense_type = 'ingredient' THEN amount_paise ELSE 0 END), 0) AS ingredient_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'fulfillment' THEN amount_paise ELSE 0 END), 0) AS fulfillment_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'operating' THEN amount_paise ELSE 0 END), 0) AS operating_paise,
+           COALESCE(SUM(CASE WHEN expense_type = 'capital' THEN amount_paise ELSE 0 END), 0) AS capital_paise,
+           COALESCE(SUM(CASE WHEN LOWER(category) = 'electricity' THEN amount_paise ELSE 0 END), 0) AS electricity_paise,
+           COALESCE(SUM(amount_paise), 0) AS total_paise
+         FROM expenses
+         WHERE deleted_at IS NULL AND expense_date >= ? AND expense_date <= ?`
+      )
+        .bind(fy.start, fy.end)
+        .first<any>(),
     ]);
+
+  const mapExp = (row: any) => {
+    const ingredientPaise = Number(row?.ingredient_paise ?? 0);
+    const fulfillmentPaise = Number(row?.fulfillment_paise ?? 0);
+    const operatingPaise = Number(row?.operating_paise ?? 0);
+    const capitalPaise = Number(row?.capital_paise ?? 0);
+    const electricityPaise = Number(row?.electricity_paise ?? 0);
+    const operatingCostTotalPaise = ingredientPaise + fulfillmentPaise + operatingPaise;
+    return {
+      ingredientPaise,
+      fulfillmentPaise,
+      operatingPaise,
+      electricityPaise,
+      capitalPaise,
+      operatingCostTotalPaise,
+      totalPaise: Number(row?.total_paise ?? 0),
+    };
+  };
+
+  const thisMonthExp = mapExp(monthExp);
+  const fyExpMapped = mapExp(fyExp);
+  const thisMonthRevPaise = Number(monthRev?.total_paise ?? 0);
+  const fyRevPaise = Number(fyRev?.total_paise ?? 0);
 
   return c.json({
     fyLabel: fy.label,
     revenue: {
-      thisMonthPaise: Number(monthRev?.total_paise ?? 0),
+      thisMonthPaise: thisMonthRevPaise,
       thisMonthCount: Number(monthRev?.cnt ?? 0),
-      fyPaise: Number(fyRev?.total_paise ?? 0),
+      fyPaise: fyRevPaise,
       fyCount: Number(fyRev?.cnt ?? 0),
       allTimePaise: Number(allTimeRev?.total_paise ?? 0),
       allTimeCount: Number(allTimeRev?.cnt ?? 0),
+    },
+    expenses: {
+      thisMonth: thisMonthExp,
+      fy: fyExpMapped,
+    },
+    profit: {
+      thisMonthOperatingPaise: thisMonthRevPaise - thisMonthExp.operatingCostTotalPaise,
+      fyOperatingPaise: fyRevPaise - fyExpMapped.operatingCostTotalPaise,
+      thisMonthNetCashPaise: thisMonthRevPaise - thisMonthExp.totalPaise,
+      fyNetCashPaise: fyRevPaise - fyExpMapped.totalPaise,
     },
     outstanding: {
       totalPaise: Number(unpaidStats?.total_paise ?? 0),

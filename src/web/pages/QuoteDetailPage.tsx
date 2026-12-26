@@ -108,6 +108,7 @@ export function QuoteDetailPage() {
         clientName={client.name}
         clientPhone={client.phone}
         hasPdfInR2={Boolean(quote.pdf_r2_key)}
+        pdfGeneratedAt={quote.pdf_generated_at}
         filename={`Q-${quote.number}.pdf`}
         messageText={`Hi ${client.name}, here is your quote (#${quote.number}) from Twinkle Little Tart for ${formatINRPlain(quote.total_paise)}${quote.deposit_requested_paise > 0 ? ` (Advance requested: ${formatINRPlain(quote.deposit_requested_paise)})` : ''}.`}
         onEnsurePdf={async () => {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Copy,
@@ -20,6 +20,7 @@ interface ShareDocumentBarProps {
   clientName: string;
   clientPhone: string | null | undefined;
   hasPdfInR2: boolean;
+  pdfGeneratedAt?: string | null;
   messageText: string;
   filename: string;
   onEnsurePdf: () => Promise<{ blob?: Blob; pdfUrl: string }>;
@@ -35,6 +36,7 @@ export function ShareDocumentBar({
   clientName,
   clientPhone,
   hasPdfInR2,
+  pdfGeneratedAt,
   messageText,
   filename,
   onEnsurePdf,
@@ -47,7 +49,21 @@ export function ShareDocumentBar({
   const [editingPhone, setEditingPhone] = useState(false);
   const [phoneDraft, setPhoneDraft] = useState(clientPhone ?? '');
   const [readyInR2, setReadyInR2] = useState(hasPdfInR2);
+  const [refreshed, setRefreshed] = useState(false);
+  const [version, setVersion] = useState<number>(() =>
+    pdfGeneratedAt ? Date.parse(pdfGeneratedAt) || Date.now() : Date.now()
+  );
   const updateClient = useUpdateClientMutation(clientId);
+
+  useEffect(() => {
+    setReadyInR2(hasPdfInR2);
+  }, [hasPdfInR2, shareToken]);
+
+  useEffect(() => {
+    if (pdfGeneratedAt) {
+      setVersion(Date.parse(pdfGeneratedAt) || Date.now());
+    }
+  }, [pdfGeneratedAt]);
 
   const publicPath =
     kind === 'invoice'
@@ -56,19 +72,22 @@ export function ShareDocumentBar({
         ? `/p/q/${shareToken}/pdf`
         : `/p/r/${shareToken}/pdf`;
   const publicUrl = `${window.location.origin}${publicPath}`;
+  const cacheBustedPath = `${publicPath}?v=${version}`;
 
   async function ensureAndGetBlob(): Promise<Blob> {
     if (!readyInR2) {
       const res = await onEnsurePdf();
       setReadyInR2(true);
+      setVersion(Date.now());
       if (res.blob) return res.blob;
     }
-    const r = await fetch(publicPath);
+    const r = await fetch(`${publicPath}?v=${Date.now()}`, { cache: 'no-store' });
     if (!r.ok) {
       const res = await onEnsurePdf();
       setReadyInR2(true);
+      setVersion(Date.now());
       if (res.blob) return res.blob;
-      const retry = await fetch(publicPath);
+      const retry = await fetch(`${publicPath}?v=${Date.now()}`, { cache: 'no-store' });
       if (!retry.ok) throw new Error('Could not load PDF from storage');
       return retry.blob();
     }
@@ -135,11 +154,15 @@ export function ShareDocumentBar({
     setError(null);
     setBusyAction('pdf');
     try {
+      let targetUrl = cacheBustedPath;
       if (!readyInR2) {
         await onEnsurePdf();
         setReadyInR2(true);
+        const ts = Date.now();
+        setVersion(ts);
+        targetUrl = `${publicPath}?v=${ts}`;
       }
-      window.open(publicPath, '_blank', 'noopener,noreferrer');
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
     } catch (e: any) {
       setError(e?.message || 'Could not generate PDF');
     } finally {
@@ -149,10 +172,14 @@ export function ShareDocumentBar({
 
   async function handleRegenerate() {
     setError(null);
+    setRefreshed(false);
     setBusyAction('regen');
     try {
       await onEnsurePdf();
       setReadyInR2(true);
+      setVersion(Date.now());
+      setRefreshed(true);
+      setTimeout(() => setRefreshed(false), 2500);
     } catch (e: any) {
       setError(e?.message || 'Could not regenerate PDF');
     } finally {
@@ -308,11 +335,19 @@ export function ShareDocumentBar({
             type="button"
             onClick={handleRegenerate}
             disabled={busyAction !== null}
-            className="inline-flex items-center justify-center gap-1 rounded-xl border border-transparent hover:bg-[#F1ECE3] text-[#7C6A5C] px-2.5 py-2 text-xs font-medium transition cursor-pointer disabled:opacity-60"
+            className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-medium transition cursor-pointer disabled:opacity-60 ${
+              refreshed
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-transparent hover:bg-[#F1ECE3] text-[#7C6A5C]'
+            }`}
             title="Regenerate & re-upload PDF to R2"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'regen' ? 'animate-spin' : ''}`} />
-            Refresh PDF
+            {refreshed ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'regen' ? 'animate-spin' : ''}`} />
+            )}
+            {refreshed ? 'Refreshed' : 'Refresh PDF'}
           </button>
         )}
       </div>

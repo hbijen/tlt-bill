@@ -14,6 +14,8 @@ import { QuoteFormPage } from './pages/QuoteFormPage';
 import { QuoteDetailPage } from './pages/QuoteDetailPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { PaymentDetailPage } from './pages/PaymentDetailPage';
+import { ExpensesPage } from './pages/ExpensesPage';
+import { ReportsPage } from './pages/ReportsPage';
 import { ClientsPage } from './pages/ClientsPage';
 import { ClientDetailPage } from './pages/ClientDetailPage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -68,6 +70,8 @@ export function App() {
           <Route path="/quotes/:id/edit" element={<QuoteFormPage />} />
           <Route path="/payments" element={<PaymentsPage />} />
           <Route path="/payments/:id" element={<PaymentDetailPage />} />
+          <Route path="/expenses" element={<ExpensesPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
           <Route path="/clients" element={<ClientsPage />} />
           <Route path="/clients/:id" element={<ClientDetailPage />} />
           <Route path="/products" element={<ProductsPage />} />

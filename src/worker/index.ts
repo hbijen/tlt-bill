@@ -8,6 +8,8 @@ import productRoutes from './routes/products';
 import invoiceRoutes from './routes/invoices';
 import quoteRoutes from './routes/quotes';
 import paymentRoutes from './routes/payments';
+import expenseRoutes from './routes/expenses';
+import reportRoutes from './routes/reports';
 import publicRoutes from './routes/public';
 
 const app = new Hono<AppEnv>();
@@ -31,6 +33,8 @@ app.route('/api/products', productRoutes);
 app.route('/api/invoices', invoiceRoutes);
 app.route('/api/quotes', quoteRoutes);
 app.route('/api/payments', paymentRoutes);
+app.route('/api/expenses', expenseRoutes);
+app.route('/api/reports', reportRoutes);
 
 app.route('/p', publicRoutes);
 

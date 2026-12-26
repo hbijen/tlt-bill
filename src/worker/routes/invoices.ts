@@ -209,7 +209,7 @@ invoices.get('/:id', async (c) => {
   if (!invoice) {
     return c.json({ error: 'Invoice not found' }, 404);
   }
-  const [items, client, contacts, payments, quote] = await Promise.all([
+  const [items, client, contacts, payments, quote, linkedExpenses] = await Promise.all([
     c.env.DB.prepare(`SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order ASC`)
       .bind(id)
       .all(),
@@ -233,7 +233,18 @@ invoices.get('/:id', async (c) => {
           .bind(invoice.quote_id)
           .first()
       : Promise.resolve(null),
+    c.env.DB.prepare(
+      `SELECT * FROM expenses WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY expense_date DESC, created_at DESC`
+    )
+      .bind(id)
+      .all<any>(),
   ]);
+
+  const expensesList = linkedExpenses.results ?? [];
+  const fulfillmentCostPaise = expensesList.reduce(
+    (sum: number, e: any) => sum + Number(e.amount_paise ?? 0),
+    0
+  );
 
   return c.json({
     invoice,
@@ -242,6 +253,8 @@ invoices.get('/:id', async (c) => {
     contacts: contacts.results ?? [],
     payments: payments.results ?? [],
     quote,
+    expenses: expensesList,
+    fulfillment_cost_paise: fulfillmentCostPaise,
   });
 });
 

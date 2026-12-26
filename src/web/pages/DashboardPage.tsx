@@ -6,14 +6,17 @@ import {
   CheckCircle2,
   FilePlus2,
   Loader2,
+  Plus,
   ReceiptText,
   TrendingUp,
   UserPlus,
+  Zap,
 } from 'lucide-react';
 import { formatDateIN, formatINR, PAYMENT_MODE_LABELS } from '../../shared/format';
 import { useDashboard, useInvoice } from '../hooks/useApi';
 import { StatusBadge } from '../components/StatusBadge';
 import { MarkPaidModal } from '../components/MarkPaidModal';
+import { ExpenseModal } from '../components/ExpenseModal';
 
 function QuickMarkPaidWrapper({
   invoiceId,
@@ -39,6 +42,7 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const { data, isLoading, error } = useDashboard();
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
+  const [showExpenseModal, setShowExpenseModal] = useState(false);
 
   if (isLoading) {
     return (
@@ -81,6 +85,12 @@ export function DashboardPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer"
           >
             <ReceiptText className="w-4 h-4" /> New Quote
+          </button>
+          <button
+            onClick={() => setShowExpenseModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] px-3.5 py-2.5 text-sm font-semibold transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Log Expense
           </button>
           <button
             onClick={() => navigate('/clients')}
@@ -133,6 +143,91 @@ export function DashboardPage() {
           <p className="text-xs text-[#E6D5C3] mt-1">{data.revenue.allTimeCount} receipts</p>
         </div>
       </div>
+
+      {/* Costs & Operating Profit */}
+      <section className="rounded-2xl bg-white border border-[#E6DDD0] p-5 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-[#3B2314]">
+              Costs &amp; Operating Profit
+            </h2>
+            <p className="text-xs text-[#7C6A5C]">
+              Operating Profit excludes one-time Capital (CapEx) purchases
+            </p>
+          </div>
+          <Link
+            to="/expenses"
+            className="text-xs font-semibold text-[#C65D3B] hover:underline inline-flex items-center gap-1"
+          >
+            Manage expenses <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {[
+            {
+              title: 'This Month',
+              rev: data.revenue.thisMonthPaise,
+              exp: data.expenses.thisMonth,
+              opProfit: data.profit.thisMonthOperatingPaise,
+            },
+            {
+              title: data.fyLabel,
+              rev: data.revenue.fyPaise,
+              exp: data.expenses.fy,
+              opProfit: data.profit.fyOperatingPaise,
+            },
+          ].map((col) => (
+            <div
+              key={col.title}
+              className="rounded-2xl bg-[#FAF7F2] border border-[#E6DDD0] p-4 space-y-2 text-sm"
+            >
+              <div className="flex items-center justify-between border-b border-[#E6DDD0] pb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#5B3A26]">
+                  {col.title}
+                </span>
+                <span className="text-xs text-[#7C6A5C] tabular-nums">
+                  Collected: {formatINR(col.rev)}
+                </span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-[#5B3A26]">Ingredients</span>
+                <span className="font-semibold tabular-nums">{formatINR(col.exp.ingredientPaise)}</span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-[#5B3A26]">Order Fulfillment</span>
+                <span className="font-semibold tabular-nums">{formatINR(col.exp.fulfillmentPaise)}</span>
+              </div>
+              <div className="flex justify-between text-xs">
+                <span className="text-[#5B3A26] inline-flex items-center gap-1">
+                  Operating
+                  {col.exp.electricityPaise > 0 && (
+                    <span className="text-[10px] text-purple-700 inline-flex items-center gap-0.5">
+                      (<Zap className="w-2.5 h-2.5" />
+                      {formatINR(col.exp.electricityPaise)})
+                    </span>
+                  )}
+                </span>
+                <span className="font-semibold tabular-nums">{formatINR(col.exp.operatingPaise)}</span>
+              </div>
+              <div className="flex justify-between pt-2 border-t border-[#E6DDD0] font-bold">
+                <span className="text-[#3B2314]">Operating Profit</span>
+                <span
+                  className={`tabular-nums ${
+                    col.opProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {formatINR(col.opProfit)}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px] text-[#7C6A5C]">
+                <span>Capital Spend (CapEx)</span>
+                <span className="tabular-nums font-medium">{formatINR(col.exp.capitalPaise)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Pending Bills */}
       {data.unpaidInvoices.length > 0 && (
@@ -265,6 +360,8 @@ export function DashboardPage() {
           onClose={() => setPayingInvoiceId(null)}
         />
       )}
+
+      {showExpenseModal && <ExpenseModal onClose={() => setShowExpenseModal(false)} />}
     </div>
   );
 }

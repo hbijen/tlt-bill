@@ -212,3 +212,100 @@ export interface SessionRecord {
   user_label: string;
   user_role: string;
 }
+
+export interface Expense {
+  id: string;
+  expense_type: 'ingredient' | 'fulfillment' | 'operating' | 'capital';
+  category: string;
+  title: string;
+  vendor_name: string | null;
+  amount_paise: number;
+  expense_date: string;
+  payment_mode: 'upi' | 'cash' | 'bank_transfer' | 'card' | 'other';
+  reference: string | null;
+  invoice_id: string | null;
+  quantity: number | null;
+  unit: string | null;
+  notes: string | null;
+  receipt_r2_key: string | null;
+  receipt_content_type: string | null;
+  deleted_at: string | null;
+  created_at: string;
+  updated_at: string;
+  invoice_number?: string | null;
+  client_name?: string | null;
+}
+
+export interface ExpenseSummary {
+  ingredientPaise: number;
+  fulfillmentPaise: number;
+  operatingPaise: number;
+  capitalPaise: number;
+  electricityPaise: number;
+  operatingTotalPaise: number;
+  totalPaise: number;
+}
+
+export interface ReportData {
+  range: { from: string | null; to: string | null };
+  summary: {
+    invoiceCount: number;
+    billedPaise: number;
+    discountPaise: number;
+    outstandingPaise: number;
+    paymentCount: number;
+    collectedPaise: number;
+    ingredientPaise: number;
+    fulfillmentPaise: number;
+    operatingPaise: number;
+    electricityPaise: number;
+    capitalPaise: number;
+    operatingTotalPaise: number;
+    totalExpensesPaise: number;
+    operatingProfitPaise: number;
+    netCashFlowPaise: number;
+    operatingMarginPct: number;
+  };
+  monthly: {
+    month: string;
+    invoiceCount: number;
+    billedPaise: number;
+    collectedPaise: number;
+    ingredientPaise: number;
+    fulfillmentPaise: number;
+    operatingPaise: number;
+    capitalPaise: number;
+    operatingCostTotalPaise: number;
+    operatingProfitPaise: number;
+  }[];
+  quarterlyTurnover: {
+    label: string;
+    invoiceCount: number;
+    turnoverPaise: number;
+  }[];
+  expensesByCategory: {
+    expense_type: Expense['expense_type'];
+    category: string;
+    count: number;
+    totalPaise: number;
+  }[];
+  paymentModes: {
+    mode: string;
+    count: number;
+    totalPaise: number;
+  }[];
+  topItems: {
+    name: string;
+    totalQty: number;
+    totalPaise: number;
+    orderCount: number;
+  }[];
+  topClients: {
+    client_id: string;
+    client_name: string;
+    client_phone: string | null;
+    invoiceCount: number;
+    totalPaise: number;
+    balancePaise: number;
+  }[];
+}
