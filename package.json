@@ -1,0 +1,43 @@
+{
+  "name": "tlt-billing",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "concurrently -k \"npx wrangler dev --local --port 8787\" \"vite\"",
+    "dev:worker": "npx wrangler dev --local --port 8787",
+    "dev:web": "vite",
+    "build": "vite build",
+    "db:migrate:local": "npx wrangler d1 migrations apply tlt-billing --local",
+    "db:import:ninja:local": "npx tsx scripts/migrate-ninja.ts --apply-local",
+    "db:verify:local": "npx tsx scripts/verify-migration.ts"
+  },
+  "dependencies": {
+    "@hono/zod-validator": "^0.4.3",
+    "@react-pdf/renderer": "^4.1.6",
+    "@tanstack/react-query": "^5.62.7",
+    "clsx": "^2.1.1",
+    "drizzle-orm": "^0.38.4",
+    "hono": "^4.7.2",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.1",
+    "tailwind-merge": "^2.6.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250129.0",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.10.5",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "drizzle-kit": "^0.30.2",
+    "tailwindcss": "^4.0.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.7"
+  }
+}

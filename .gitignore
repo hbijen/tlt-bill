@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Cloudflare Wrangler local state & secrets
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# Generated production migration SQL chunks (contains prod customer data)
+migrations_data/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --color-cream: #FAF7F2;
+  --color-cream-dark: #F1ECE3;
+  --color-espresso: #3B2314;
+  --color-espresso-soft: #5B3A26;
+  --color-terracotta: #C65D3B;
+  --color-terracotta-dark: #A94B2D;
+  --color-sage: #2D6A4F;
+  --color-ink: #2A1A10;
+  --color-muted: #7C6A5C;
+  --color-line: #E6DDD0;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+  }
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Smooth focus ring & numeric alignment */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+input, select, textarea {
+  font-family: inherit;
+}
+
+/* Subtle custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-thumb {
+  background: #D6CBB9;
+  border-radius: 9999px;
+}
