@@ -1,7 +1,7 @@
 {
-  "name": "TLT Bill",
-  "short_name": "TLT Bill",
-  "description": "Invoicing, Receipts & Expenses for Twinkle Little Tart",
+  "name": "Billing",
+  "short_name": "Billing",
+  "description": "Invoicing, Receipts & Expenses",
   "id": "/",
   "start_url": "/",
   "scope": "/",

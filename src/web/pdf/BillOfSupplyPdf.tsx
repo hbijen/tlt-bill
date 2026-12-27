@@ -112,8 +112,44 @@ const styles = StyleSheet.create({
   itemTag: { fontSize: 7.5, color: '#C65D3B', marginTop: 1 },
   totalsWrap: {
     flexDirection: 'row',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
     marginTop: 14,
+  },
+  qrCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 0.8,
+    borderColor: '#E6DDD0',
+    backgroundColor: '#FAF7F2',
+    borderRadius: 6,
+    padding: 8,
+    maxWidth: 270,
+  },
+  qrImage: {
+    width: 84,
+    height: 84,
+  },
+  qrMeta: {
+    maxWidth: 160,
+  },
+  qrTitle: {
+    fontSize: 7.5,
+    fontFamily: 'Helvetica-Bold',
+    color: '#3B2314',
+    letterSpacing: 0.6,
+    marginBottom: 3,
+  },
+  qrText: {
+    fontSize: 8,
+    color: '#2A1A10',
+    lineHeight: 1.35,
+  },
+  qrHint: {
+    fontSize: 7,
+    color: '#7C6A5C',
+    marginTop: 3,
   },
   totalsBox: {
     width: 220,
@@ -195,9 +231,18 @@ interface Props {
   client: Client;
   settings: Settings;
   logoUrl?: string;
+  qrCodeDataUrl?: string | null;
 }
 
-export function BillOfSupplyPdf({ kind, doc, items, client, settings, logoUrl }: Props) {
+export function BillOfSupplyPdf({
+  kind,
+  doc,
+  items,
+  client,
+  settings,
+  logoUrl,
+  qrCodeDataUrl,
+}: Props) {
   const isInvoice = kind === 'invoice';
   const inv = doc as Invoice;
   const qt = doc as Quote;
@@ -208,8 +253,8 @@ export function BillOfSupplyPdf({ kind, doc, items, client, settings, logoUrl }:
     : 'ESTIMATE / QUOTE';
 
   const footerText = isInvoice
-    ? settings.default_invoice_footer || 'Thank you for ordering from Twinkle Little Tart!'
-    : settings.default_quote_footer || 'Thank you for considering Twinkle Little Tart!';
+    ? settings.default_invoice_footer || 'Thank you for your business!'
+    : settings.default_quote_footer || 'Thank you for considering us!';
 
   return (
     <Document title={`${title} ${doc.number}`}>
@@ -305,8 +350,32 @@ export function BillOfSupplyPdf({ kind, doc, items, client, settings, logoUrl }:
           );
         })}
 
-        {/* Totals */}
+        {/* Payment QR + Totals */}
         <View style={styles.totalsWrap} wrap={false}>
+          {isInvoice &&
+          qrCodeDataUrl &&
+          inv.status !== 'paid' &&
+          inv.status !== 'cancelled' &&
+          inv.balance_paise > 0 &&
+          settings.upi_id?.trim() ? (
+            <View style={styles.qrCard}>
+              <Image src={qrCodeDataUrl} style={styles.qrImage} />
+              <View style={styles.qrMeta}>
+                <Text style={styles.qrTitle}>SCAN TO PAY VIA UPI</Text>
+                <Text style={[styles.qrText, { fontFamily: 'Helvetica-Bold' }]}>
+                  {settings.upi_id.trim()}
+                </Text>
+                {settings.upi_include_amount ? (
+                  <Text style={styles.qrText}>
+                    Amount: Rs. {formatINRPlain(inv.balance_paise)}
+                  </Text>
+                ) : null}
+                <Text style={styles.qrHint}>GPay · PhonePe · Paytm · Any UPI App</Text>
+              </View>
+            </View>
+          ) : (
+            <View />
+          )}
           <View style={styles.totalsBox}>
             <View style={styles.totalRow}>
               <Text style={{ color: '#5B4A3E' }}>Subtotal</Text>

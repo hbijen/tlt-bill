@@ -2,8 +2,13 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { KeyRound, Loader2 } from 'lucide-react';
 import { useLoginMutation } from '../hooks/useApi';
+import type { PublicBranding } from '../lib/types';
 
-export function LoginPage() {
+export function LoginPage({ branding }: { branding?: PublicBranding }) {
+  const businessName = branding?.business_name || 'Billing';
+  const logoSrc = branding?.logo_r2_key
+    ? `/p/logo?v=${encodeURIComponent(branding.logo_r2_key)}`
+    : '/logo.png';
   const navigate = useNavigate();
   const login = useLoginMutation();
   const [code, setCode] = useState('');
@@ -29,11 +34,14 @@ export function LoginPage() {
       <div className="w-full max-w-sm rounded-3xl bg-white border border-[#E6DDD0] shadow-xl shadow-[#3B2314]/5 overflow-hidden">
         <div className="bg-[#3B2314] text-[#FAF7F2] px-6 py-7 text-center">
           <img
-            src="/logo.png"
-            alt="Twinkle Little Tart"
+            src={logoSrc}
+            alt={businessName}
             className="w-16 h-16 rounded-2xl mx-auto bg-white p-1 mb-3 shadow"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = '/logo.png';
+            }}
           />
-          <h1 className="font-display text-2xl font-semibold">Twinkle Little Tart</h1>
+          <h1 className="font-display text-2xl font-semibold">{businessName}</h1>
           <p className="text-xs text-[#E6D5C3] mt-1">Sign in with your access code</p>
         </div>
 
@@ -46,7 +54,7 @@ export function LoginPage() {
               type="password"
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="TLT-XXXX-XXXX-XXXX-XXXX"
+              placeholder="Enter invite or master code"
               autoFocus
               className="w-full rounded-xl border border-[#E6DDD0] bg-[#FAF7F2] px-3 py-2.5 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-[#C65D3B]/30"
               required

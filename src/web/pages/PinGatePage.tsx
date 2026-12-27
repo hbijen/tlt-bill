@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Delete, Loader2, Lock, LogOut } from 'lucide-react';
 import { useLogoutMutation, useSetupPinMutation, useVerifyPinMutation } from '../hooks/useApi';
-import type { AuthUser } from '../lib/types';
+import type { AuthUser, PublicBranding } from '../lib/types';
 
 interface PinGatePageProps {
   mode: 'setup' | 'verify';
   user: AuthUser;
+  branding?: PublicBranding;
 }
 
-export function PinGatePage({ mode, user }: PinGatePageProps) {
+export function PinGatePage({ mode, user, branding }: PinGatePageProps) {
+  const appName = branding?.app_name || branding?.business_name || 'the app';
   const [step, setStep] = useState<'create' | 'confirm'>('create');
   const [firstPin, setFirstPin] = useState('');
   const [pin, setPin] = useState('');
@@ -145,7 +147,7 @@ export function PinGatePage({ mode, user }: PinGatePageProps) {
           ) : (
             <p className="text-[11px] text-center text-[#7C6A5C] min-h-[18px]">
               {mode === 'setup'
-                ? 'Asked each time you open TLT Bill'
+                ? `Asked each time you open ${appName}`
                 : 'Required to unlock this device'}
             </p>
           )}

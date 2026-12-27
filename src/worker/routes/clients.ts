@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 import { generateId } from '../lib/crypto';
 import { allocateSequence } from '../lib/numbering';
 
@@ -12,7 +13,8 @@ clients.use('*', requireAuth);
 
 clients.get('/', async (c) => {
   const q = (c.req.query('q') ?? '').trim();
-  const limit = Math.min(200, Math.max(1, Number(c.req.query('limit') ?? 50)));
+  const lite = c.req.query('lite') === '1';
+  const limit = Math.min(500, Math.max(1, Number(c.req.query('limit') ?? 50)));
   const offset = Math.max(0, Number(c.req.query('offset') ?? 0));
 
   const params: unknown[] = [];
@@ -23,24 +25,36 @@ clients.get('/', async (c) => {
     params.push(like, like, like, like);
   }
 
-  const [rows, totalRow] = await Promise.all([
+  if (lite) {
+    const res = await c.env.DB.prepare(
+      `SELECT c.id, c.name, c.phone, c.email, c.address1, c.city, c.state,
+              c.postal_code, c.gstin
+       FROM clients c
+       WHERE ${where}
+       ORDER BY c.name ASC
+       LIMIT ? OFFSET ?`
+    )
+      .bind(...params, limit, offset)
+      .all();
+    const list = res.results ?? [];
+    return c.json({ clients: list, total: list.length });
+  }
+
+  const [rows, totalRes] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT c.*,
-              (SELECT COUNT(*) FROM invoices i WHERE i.client_id = c.id AND i.deleted_at IS NULL) AS invoice_count
+      `SELECT c.id, c.number, c.name, c.phone, c.email, c.balance_paise, c.paid_to_date_paise,
+              c.invoice_count
        FROM clients c
        WHERE ${where}
        ORDER BY c.updated_at DESC, c.name ASC
        LIMIT ? OFFSET ?`
-    )
-      .bind(...params, limit, offset)
-      .all(),
-    c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM clients c WHERE ${where}`)
-      .bind(...params)
-      .first<{ cnt: number }>(),
+    ).bind(...params, limit, offset),
+    c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM clients c WHERE ${where}`).bind(...params),
   ]);
 
+  const totalRow = totalRes?.results?.[0] as { cnt: number } | undefined;
   return c.json({
-    clients: rows.results ?? [],
+    clients: rows?.results ?? [],
     total: Number(totalRow?.cnt ?? 0),
   });
 });
@@ -133,29 +147,25 @@ clients.post('/', zValidator('json', clientCreateSchema), async (c) => {
 
 clients.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const client = await c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(id).first();
+  const client = await c.env.DB.prepare(
+    `SELECT * FROM clients WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first();
   if (!client) {
     return c.json({ error: 'Client not found' }, 404);
   }
 
-  const [contacts, invoices, quotes, payments, ledger] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT * FROM client_contacts WHERE client_id = ? ORDER BY is_primary DESC, created_at ASC`
-    )
-      .bind(id)
-      .all(),
+  const includeLedger = c.req.query('include') === 'ledger';
+  const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(
       `SELECT id, number, status, issue_date, total_paise, paid_paise, balance_paise, event_name, tag, share_token, pdf_r2_key
-       FROM invoices WHERE client_id = ? AND deleted_at IS NULL ORDER BY issue_date DESC, created_at DESC`
-    )
-      .bind(id)
-      .all(),
+       FROM invoices WHERE client_id = ? AND deleted_at IS NULL ORDER BY issue_date DESC, created_at DESC LIMIT 100`
+    ).bind(id),
     c.env.DB.prepare(
       `SELECT id, number, status, issue_date, total_paise, deposit_requested_paise, converted_invoice_id, share_token, pdf_r2_key
-       FROM quotes WHERE client_id = ? AND deleted_at IS NULL ORDER BY issue_date DESC, created_at DESC`
-    )
-      .bind(id)
-      .all(),
+       FROM quotes WHERE client_id = ? AND deleted_at IS NULL ORDER BY issue_date DESC, created_at DESC LIMIT 100`
+    ).bind(id),
     c.env.DB.prepare(
       `SELECT p.id, p.number, p.amount_paise, p.payment_date, p.mode, p.reference, p.share_token, p.receipt_r2_key,
               (SELECT GROUP_CONCAT(i.number, ', ')
@@ -164,31 +174,36 @@ clients.get('/:id', async (c) => {
                WHERE pa.payment_id = p.id AND pa.deleted_at IS NULL) AS invoice_numbers
        FROM payments p
        WHERE p.client_id = ? AND p.deleted_at IS NULL
-       ORDER BY p.payment_date DESC, p.created_at DESC`
-    )
-      .bind(id)
-      .all(),
-    c.env.DB.prepare(
-      `SELECT * FROM ledger_entries WHERE client_id = ? ORDER BY created_at DESC LIMIT 100`
-    )
-      .bind(id)
-      .all(),
-  ]);
+       ORDER BY p.payment_date DESC, p.created_at DESC LIMIT 100`
+    ).bind(id),
+  ];
+  if (includeLedger) {
+    stmts.push(
+      c.env.DB.prepare(
+        `SELECT * FROM ledger_entries WHERE client_id = ? ORDER BY created_at DESC LIMIT 100`
+      ).bind(id)
+    );
+  }
+  const results = await c.env.DB.batch(stmts);
 
   return c.json({
     client,
-    contacts: contacts.results ?? [],
-    invoices: invoices.results ?? [],
-    quotes: quotes.results ?? [],
-    payments: payments.results ?? [],
-    ledger: ledger.results ?? [],
+    contacts: [],
+    invoices: results[0]?.results ?? [],
+    quotes: results[1]?.results ?? [],
+    payments: results[2]?.results ?? [],
+    ledger: includeLedger ? (results[3]?.results ?? []) : [],
   });
 });
 
 clients.patch('/:id', zValidator('json', clientCreateSchema.partial()), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
-  const exists = await c.env.DB.prepare(`SELECT id FROM clients WHERE id = ?`).bind(id).first();
+  const exists = await c.env.DB.prepare(
+    `SELECT id FROM clients WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first();
   if (!exists) return c.json({ error: 'Client not found' }, 404);
 
   const fields: (keyof typeof data)[] = [
@@ -245,12 +260,24 @@ clients.patch('/:id', zValidator('json', clientCreateSchema.partial()), async (c
   return c.json({ client });
 });
 
-clients.delete('/:id', async (c) => {
+clients.delete('/:id', requireAdminOrSuperadmin, async (c) => {
   const id = c.req.param('id');
   const now = new Date().toISOString();
+  const row = await c.env.DB.prepare(
+    `SELECT name FROM clients WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<{ name: string }>();
+  if (!row) return c.json({ error: 'Client not found' }, 404);
   await c.env.DB.prepare(`UPDATE clients SET deleted_at = ?, updated_at = ? WHERE id = ?`)
     .bind(now, now, id)
     .run();
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'client.delete',
+    entityType: 'client',
+    entityId: id,
+    summary: `Deleted client ${row?.name ?? id}`,
+  });
   return c.json({ ok: true });
 });
 

@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, Loader2, Plus, Search } from 'lucide-react';
 import { formatDateIN, formatINR } from '../../shared/format';
 import { useInvoices } from '../hooks/useApi';
+import { useDebouncedValue } from '../hooks/useDebounce';
 import { StatusBadge } from '../components/StatusBadge';
 
 const TABS = [
@@ -17,10 +18,11 @@ export function InvoicesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get('status') || 'all';
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 350);
   const [page, setPage] = useState(0);
-  const limit = 40;
+  const limit = 30;
 
-  const { data, isLoading } = useInvoices({ q, status, limit, offset: page * limit });
+  const { data, isLoading } = useInvoices({ q: debouncedQ, status, limit, offset: page * limit });
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / limit));
 

@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, Phone, Plus, Search, X } from 'lucide-react';
 import { formatINR } from '../../shared/format';
 import { useClients, useCreateClientMutation } from '../hooks/useApi';
+import { useDebouncedValue } from '../hooks/useDebounce';
 
 export function ClientsPage() {
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 350);
+  const [visibleCount, setVisibleCount] = useState(50);
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -13,8 +16,34 @@ export function ClientsPage() {
   const [address1, setAddress1] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  const { data, isLoading } = useClients(q, 150);
+  const { data: allData, isLoading: loadingAll } = useClients('', 500);
+  const allLoaded = Boolean(allData && allData.clients.length >= allData.total);
+  const shouldServerSearch = Boolean(allData && !allLoaded && debouncedQ.trim());
+  const { data: searchData, isLoading: loadingSearch } = useClients(
+    shouldServerSearch ? debouncedQ : '',
+    150,
+    shouldServerSearch
+  );
   const createClient = useCreateClientMutation();
+
+  const filteredClients = useMemo(() => {
+    if (shouldServerSearch) return searchData?.clients ?? [];
+    const list = allData?.clients ?? [];
+    const term = q.trim().toLowerCase();
+    if (!term) return list;
+    return list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(term) ||
+        (c.phone ?? '').toLowerCase().includes(term) ||
+        (c.number ?? '').toLowerCase().includes(term) ||
+        (c.email ?? '').toLowerCase().includes(term)
+    );
+  }, [shouldServerSearch, searchData?.clients, allData?.clients, q]);
+
+  const isLoading = loadingAll || (shouldServerSearch && loadingSearch);
+  const visibleClients = filteredClients.slice(0, visibleCount);
+  const remainingCount = Math.max(0, filteredClients.length - visibleClients.length);
+  const displayTotal = allLoaded ? filteredClients.length : (searchData?.total ?? allData?.total ?? 0);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -44,7 +73,7 @@ export function ClientsPage() {
             Clients
           </h1>
           <p className="text-xs text-[#7C6A5C] mt-0.5">
-            {(data?.total ?? 0).toLocaleString('en-IN')} customers
+            {displayTotal.toLocaleString('en-IN')} customers
           </p>
         </div>
         <button
@@ -60,7 +89,10 @@ export function ClientsPage() {
         <input
           type="text"
           value={q}
-          onChange={(e) => setQ(e.target.value)}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setVisibleCount(50);
+          }}
           placeholder="Search by name, phone, or client #..."
           className="w-full rounded-xl border border-[#E6DDD0] bg-white pl-9 pr-3 py-2.5 text-sm"
         />
@@ -71,11 +103,11 @@ export function ClientsPage() {
           <div className="py-12 flex items-center justify-center gap-2 text-sm text-[#7C6A5C]">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading clients...
           </div>
-        ) : !data?.clients.length ? (
+        ) : !filteredClients.length ? (
           <div className="py-12 text-center text-sm text-[#7C6A5C]">No clients found.</div>
         ) : (
           <div className="divide-y divide-[#F1ECE3]">
-            {data.clients.map((c) => (
+            {visibleClients.map((c) => (
               <Link
                 key={c.id}
                 to={`/clients/${c.id}`}
@@ -110,11 +142,23 @@ export function ClientsPage() {
         )}
       </div>
 
+      {remainingCount > 0 && (
+        <div className="flex justify-center">
+          <button
+            type="button"
+            onClick={() => setVisibleCount((n) => n + 50)}
+            className="rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] px-4 py-2 text-xs font-semibold text-[#3B2314] cursor-pointer"
+          >
+            Show more ({remainingCount} remaining)
+          </button>
+        </div>
+      )}
+
       {showNew && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <form
             onSubmit={handleCreate}
-            className="w-full max-w-md rounded-3xl bg-white border border-[#E6DDD0] shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-white border border-[#E6DDD0] shadow-2xl"
           >
             <div className="px-5 py-4 border-b border-[#E6DDD0] flex justify-between items-center">
               <h3 className="font-display text-lg font-semibold text-[#3B2314]">New Client</h3>

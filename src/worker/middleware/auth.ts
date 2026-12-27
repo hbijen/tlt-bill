@@ -106,6 +106,13 @@ export const requireSessionOnly: MiddlewareHandler<AppEnv> = async (c, next) => 
   await next();
 };
 
+function allowsPinCookieFallback(method: string, path: string): boolean {
+  if (method !== 'GET') return false;
+  if (path === '/api/reports/export' || path === '/api/backups/download') return true;
+  if (/^\/api\/expenses\/[^/]+\/receipt$/.test(path)) return true;
+  return false;
+}
+
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const token = getCookie(c, SESSION_COOKIE_NAME);
   const resolved = await resolveSession(c.env.DB, token);
@@ -116,7 +123,8 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
     return c.json({ error: 'Authentication required' }, 401);
   }
   if (resolved.user.role !== 'superadmin') {
-    const unlocked = await isPinUnlocked(c, resolved, false);
+    const headerOnly = !allowsPinCookieFallback(c.req.method, c.req.path);
+    const unlocked = await isPinUnlocked(c, resolved, headerOnly);
     if (!unlocked) {
       return c.json(
         {

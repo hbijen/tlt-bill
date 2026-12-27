@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Edit3, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatINR, paiseToRupeesInput, rupeesToPaise } from '../../shared/format';
 import {
@@ -7,9 +7,10 @@ import {
   useProducts,
   useUpdateProductMutation,
 } from '../hooks/useApi';
-import type { Product } from '../lib/types';
+import type { AuthUser, Product } from '../lib/types';
 
-export function ProductsPage() {
+export function ProductsPage({ user }: { user: AuthUser }) {
+  const canDelete = user.role === 'superadmin' || user.role === 'admin';
   const [q, setQ] = useState('');
   const [tagFilter, setTagFilter] = useState('');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
@@ -18,10 +19,25 @@ export function ProductsPage() {
   const [notes, setNotes] = useState('');
   const [tag, setTag] = useState('');
 
-  const { data, isLoading } = useProducts(q, tagFilter);
+  const { data, isLoading } = useProducts('', '');
   const createProduct = useCreateProductMutation();
   const updateProduct = useUpdateProductMutation();
   const deleteProduct = useDeleteProductMutation();
+
+  const filteredProducts = useMemo(() => {
+    const list = data?.products ?? [];
+    const term = q.trim().toLowerCase();
+    const tagLow = tagFilter.trim().toLowerCase();
+    return list.filter((p) => {
+      if (tagLow && (p.tag ?? '').toLowerCase() !== tagLow) return false;
+      if (!term) return true;
+      return (
+        p.name.toLowerCase().includes(term) ||
+        (p.notes ?? '').toLowerCase().includes(term) ||
+        (p.tag ?? '').toLowerCase().includes(term)
+      );
+    });
+  }, [data?.products, q, tagFilter]);
 
   function openNew() {
     setName('');
@@ -63,7 +79,7 @@ export function ProductsPage() {
             Menu / Catalog
           </h1>
           <p className="text-xs text-[#7C6A5C] mt-0.5">
-            {data?.products.length ?? 0} bakery items
+            {filteredProducts.length} bakery items
           </p>
         </div>
         <button
@@ -119,7 +135,7 @@ export function ProductsPage() {
           </div>
         ) : (
           <div className="divide-y divide-[#F1ECE3]">
-            {(data?.products ?? []).map((p) => (
+            {filteredProducts.map((p) => (
               <div
                 key={p.id}
                 className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3 hover:bg-[#FAF7F2]/60"
@@ -145,14 +161,16 @@ export function ProductsPage() {
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
-                  <button
-                    onClick={() => {
-                      if (confirm(`Delete "${p.name}"?`)) deleteProduct.mutate(p.id);
-                    }}
-                    className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-500 cursor-pointer"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => {
+                        if (confirm(`Delete "${p.name}"?`)) deleteProduct.mutate(p.id);
+                      }}
+                      className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-500 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -161,10 +179,10 @@ export function ProductsPage() {
       </div>
 
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <form
             onSubmit={handleSave}
-            className="w-full max-w-md rounded-3xl bg-white border border-[#E6DDD0] shadow-2xl overflow-hidden"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-3xl bg-white border border-[#E6DDD0] shadow-2xl"
           >
             <div className="px-5 py-4 border-b border-[#E6DDD0] flex justify-between items-center">
               <h3 className="font-display text-lg font-semibold text-[#3B2314]">

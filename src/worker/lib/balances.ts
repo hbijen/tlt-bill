@@ -63,28 +63,31 @@ export async function recomputeInvoiceBalances(
 
 export async function recomputeClientBalance(db: D1Database, clientId: string): Promise<number> {
   const now = new Date().toISOString();
-  const invSum = await db
-    .prepare(
-      `SELECT COALESCE(SUM(balance_paise), 0) AS balance_paise
-       FROM invoices
-       WHERE client_id = ?
-         AND deleted_at IS NULL
-         AND status NOT IN ('draft', 'cancelled')`
-    )
-    .bind(clientId)
-    .first<{ balance_paise: number }>();
+  const [invRes, payRes] = await db.batch([
+    db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN status NOT IN ('draft', 'cancelled') THEN balance_paise ELSE 0 END), 0) AS balance_paise,
+           COUNT(*) AS invoice_count
+         FROM invoices
+         WHERE client_id = ?
+           AND deleted_at IS NULL`
+      )
+      .bind(clientId),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
+         FROM payments
+         WHERE client_id = ?
+           AND deleted_at IS NULL`
+      )
+      .bind(clientId),
+  ]);
 
-  const paySum = await db
-    .prepare(
-      `SELECT COALESCE(SUM(amount_paise), 0) AS paid_paise
-       FROM payments
-       WHERE client_id = ?
-         AND deleted_at IS NULL`
-    )
-    .bind(clientId)
-    .first<{ paid_paise: number }>();
-
+  const invSum = invRes?.results?.[0] as { balance_paise: number; invoice_count: number } | undefined;
+  const paySum = payRes?.results?.[0] as { paid_paise: number } | undefined;
   const balancePaise = Number(invSum?.balance_paise ?? 0);
+  const invoiceCount = Number(invSum?.invoice_count ?? 0);
   const paidToDatePaise = Number(paySum?.paid_paise ?? 0);
 
   await db
@@ -92,10 +95,11 @@ export async function recomputeClientBalance(db: D1Database, clientId: string): 
       `UPDATE clients
        SET balance_paise = ?,
            paid_to_date_paise = ?,
+           invoice_count = ?,
            updated_at = ?
        WHERE id = ?`
     )
-    .bind(balancePaise, paidToDatePaise, now, clientId)
+    .bind(balancePaise, paidToDatePaise, invoiceCount, now, clientId)
     .run();
 
   return balancePaise;

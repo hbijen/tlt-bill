@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 import { generateId, generateToken } from '../lib/crypto';
 import { allocateSequence } from '../lib/numbering';
 import { recomputeClientBalance } from '../lib/balances';
@@ -73,7 +74,10 @@ quotes.get('/', async (c) => {
   }
 
   const rows = await c.env.DB.prepare(
-    `SELECT qt.*, c.name AS client_name, c.phone AS client_phone
+    `SELECT qt.id, qt.client_id, qt.converted_invoice_id, qt.number, qt.status,
+            qt.issue_date, qt.valid_until, qt.total_paise, qt.deposit_requested_paise,
+            qt.share_token, qt.pdf_r2_key,
+            c.name AS client_name, c.phone AS client_phone
      FROM quotes qt
      JOIN clients c ON c.id = qt.client_id
      WHERE ${conditions.join(' AND ')}
@@ -158,32 +162,43 @@ quotes.post('/', zValidator('json', quoteBodySchema), async (c) => {
 
 quotes.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const quote = await c.env.DB.prepare(`SELECT * FROM quotes WHERE id = ?`).bind(id).first<any>();
+  const quote = await c.env.DB.prepare(
+    `SELECT * FROM quotes WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<any>();
   if (!quote) return c.json({ error: 'Quote not found' }, 404);
 
-  const [items, client, convertedInvoice] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM quote_items WHERE quote_id = ? ORDER BY sort_order ASC`)
-      .bind(id)
-      .all(),
-    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(quote.client_id).first(),
-    quote.converted_invoice_id
-      ? c.env.DB.prepare(`SELECT id, number, status FROM invoices WHERE id = ?`)
-          .bind(quote.converted_invoice_id)
-          .first()
-      : Promise.resolve(null),
-  ]);
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(`SELECT * FROM quote_items WHERE quote_id = ? ORDER BY sort_order ASC`).bind(
+      id
+    ),
+    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(quote.client_id),
+  ];
+  if (quote.converted_invoice_id) {
+    stmts.push(
+      c.env.DB.prepare(`SELECT id, number, status FROM invoices WHERE id = ?`).bind(
+        quote.converted_invoice_id
+      )
+    );
+  }
+  const results = await c.env.DB.batch(stmts);
 
   return c.json({
     quote,
-    items: items.results ?? [],
-    client,
-    convertedInvoice,
+    items: results[0]?.results ?? [],
+    client: results[1]?.results?.[0] ?? null,
+    convertedInvoice: quote.converted_invoice_id ? (results[2]?.results?.[0] ?? null) : null,
   });
 });
 
 quotes.patch('/:id', zValidator('json', quoteBodySchema.partial()), async (c) => {
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT * FROM quotes WHERE id = ?`).bind(id).first<any>();
+  const existing = await c.env.DB.prepare(
+    `SELECT * FROM quotes WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<any>();
   if (!existing) return c.json({ error: 'Quote not found' }, 404);
 
   const data = c.req.valid('json');
@@ -272,21 +287,33 @@ quotes.patch('/:id', zValidator('json', quoteBodySchema.partial()), async (c) =>
   return c.json({ quote: updated });
 });
 
-quotes.delete('/:id', async (c) => {
+quotes.delete('/:id', requireAdminOrSuperadmin, async (c) => {
   const id = c.req.param('id');
+  const existing = await c.env.DB.prepare(
+    `SELECT number FROM quotes WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<{ number: string }>();
+  if (!existing) return c.json({ error: 'Quote not found' }, 404);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
     `UPDATE quotes SET deleted_at = ?, status = 'cancelled', updated_at = ? WHERE id = ?`
   )
     .bind(now, now, id)
     .run();
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'quote.delete',
+    entityType: 'quote',
+    entityId: id,
+    summary: `Deleted quote #${existing?.number ?? id}`,
+  });
   return c.json({ ok: true });
 });
 
 quotes.put('/:id/pdf', async (c) => {
   const id = c.req.param('id');
   const qt = await c.env.DB.prepare(
-    `SELECT id, number, issue_date, share_token FROM quotes WHERE id = ?`
+    `SELECT id, number, issue_date, share_token FROM quotes WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(id)
     .first<{ id: string; number: string; issue_date: string; share_token: string }>();

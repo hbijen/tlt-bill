@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Loader2, Paperclip, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
   EXPENSE_TYPE_LABELS,
+  formatDateIN,
+  formatINR,
   INGREDIENT_UNITS,
   paiseToRupeesInput,
   rupeesToPaise,
@@ -16,11 +18,25 @@ import {
   useUpdateExpenseMutation,
   useUploadExpenseReceiptMutation,
 } from '../hooks/useApi';
-import type { Expense } from '../lib/types';
+import type { Expense, IngredientSuggestion } from '../lib/types';
+
+export interface ExpensePrefill {
+  expense_type?: ExpenseType;
+  category?: string;
+  title?: string;
+  vendor_name?: string | null;
+  amount_paise?: number;
+  payment_mode?: Expense['payment_mode'];
+  quantity?: number | null;
+  unit?: string | null;
+  recurring_id?: string | null;
+  notes?: string | null;
+}
 
 interface ExpenseModalProps {
   onClose: () => void;
   existing?: Expense | null;
+  prefill?: ExpensePrefill | null;
   defaultType?: ExpenseType;
   defaultInvoiceId?: string | null;
   defaultInvoiceLabel?: string | null;
@@ -38,25 +54,32 @@ const MODES: { id: Expense['payment_mode']; label: string }[] = [
 export function ExpenseModal({
   onClose,
   existing,
+  prefill,
   defaultType = 'ingredient',
   defaultInvoiceId = null,
   defaultInvoiceLabel = null,
 }: ExpenseModalProps) {
   const isEdit = Boolean(existing);
-  const [expenseType, setExpenseType] = useState<ExpenseType>(
-    existing?.expense_type ?? defaultType
-  );
+  const initialType: ExpenseType = existing?.expense_type ?? prefill?.expense_type ?? defaultType;
+  const [expenseType, setExpenseType] = useState<ExpenseType>(initialType);
   const [category, setCategory] = useState<string>(
-    existing?.category ?? EXPENSE_CATEGORIES[existing?.expense_type ?? defaultType][0]
+    existing?.category ?? prefill?.category ?? EXPENSE_CATEGORIES[initialType][0]
   );
-  const [title, setTitle] = useState(existing?.title ?? '');
+  const [title, setTitle] = useState(existing?.title ?? prefill?.title ?? '');
+  const [showIngSuggestions, setShowIngSuggestions] = useState(false);
+  const [lastPickedHint, setLastPickedHint] = useState<string | null>(null);
+
   const [amountRupees, setAmountRupees] = useState(
-    existing ? paiseToRupeesInput(existing.amount_paise) : ''
+    existing
+      ? paiseToRupeesInput(existing.amount_paise)
+      : prefill?.amount_paise
+        ? paiseToRupeesInput(prefill.amount_paise)
+        : ''
   );
   const [expenseDate, setExpenseDate] = useState(existing?.expense_date ?? todayISO());
-  const [vendorName, setVendorName] = useState(existing?.vendor_name ?? '');
+  const [vendorName, setVendorName] = useState(existing?.vendor_name ?? prefill?.vendor_name ?? '');
   const [paymentMode, setPaymentMode] = useState<Expense['payment_mode']>(
-    existing?.payment_mode ?? 'upi'
+    existing?.payment_mode ?? prefill?.payment_mode ?? 'upi'
   );
   const [reference, setReference] = useState(existing?.reference ?? '');
   const [invoiceId, setInvoiceId] = useState<string>(
@@ -65,24 +88,57 @@ export function ExpenseModal({
   const [quantity, setQuantity] = useState(
     existing?.quantity !== null && existing?.quantity !== undefined
       ? String(existing.quantity)
-      : ''
+      : prefill?.quantity
+        ? String(prefill.quantity)
+        : ''
   );
-  const [unit, setUnit] = useState(existing?.unit ?? 'kg');
-  const [notes, setNotes] = useState(existing?.notes ?? '');
+  const [unit, setUnit] = useState(existing?.unit ?? prefill?.unit ?? 'kg');
+  const [notes, setNotes] = useState(existing?.notes ?? prefill?.notes ?? '');
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
   const { data: metaData } = useExpenseMeta();
-  const { data: recentInvoices } = useInvoices({ limit: 40, status: 'all' });
+  const { data: recentInvoices } = useInvoices(
+    { limit: 40, status: 'all' },
+    expenseType === 'fulfillment' || Boolean(invoiceId)
+  );
   const createExpense = useCreateExpenseMutation();
   const updateExpense = useUpdateExpenseMutation();
   const uploadReceipt = useUploadExpenseReceiptMutation();
 
   const busy = createExpense.isPending || updateExpense.isPending || uploadReceipt.isPending;
 
+  const matchingIngredients = useMemo(() => {
+    const list = metaData?.ingredients ?? [];
+    if (expenseType !== 'ingredient' || list.length === 0) return [];
+    const q = title.trim().toLowerCase();
+    if (!q) return list.slice(0, 6);
+    return list
+      .filter(
+        (ing) =>
+          ing.title.toLowerCase().includes(q) &&
+          ing.title.toLowerCase() !== q
+      )
+      .slice(0, 6);
+  }, [metaData?.ingredients, expenseType, title]);
+
+  function applyIngredientSuggestion(ing: IngredientSuggestion) {
+    setTitle(ing.title);
+    if (ing.category) setCategory(ing.category);
+    if (ing.unit) setUnit(ing.unit);
+    if (ing.vendor_name) setVendorName(ing.vendor_name);
+    setLastPickedHint(
+      `Last paid ${formatINR(ing.last_amount_paise)}${
+        ing.last_quantity ? ` for ${ing.last_quantity} ${ing.unit ?? ''}` : ''
+      } on ${formatDateIN(ing.last_date)}`
+    );
+    setShowIngSuggestions(false);
+  }
+
   function handleTypeSwitch(t: ExpenseType) {
     setExpenseType(t);
+    setLastPickedHint(null);
     if (!EXPENSE_CATEGORIES[t].includes(category)) {
       setCategory(EXPENSE_CATEGORIES[t][0]);
     }
@@ -116,6 +172,7 @@ export function ExpenseModal({
       payment_mode: paymentMode,
       reference: reference.trim() || null,
       invoice_id: invoiceId || null,
+      recurring_id: existing?.recurring_id ?? prefill?.recurring_id ?? null,
       quantity:
         expenseType === 'ingredient' && qtyNum && Number.isFinite(qtyNum) && qtyNum > 0
           ? qtyNum
@@ -139,13 +196,13 @@ export function ExpenseModal({
       }
 
       if (addAnother && !isEdit) {
-        // Keep date, vendor, type, payment mode for fast market-bill entry
         setTitle('');
         setAmountRupees('');
         setQuantity('');
         setReference('');
         setNotes('');
         setReceiptFile(null);
+        setLastPickedHint(null);
         setSavedToast('Saved! Add the next item below.');
         setTimeout(() => setSavedToast(null), 2500);
       } else {
@@ -160,11 +217,11 @@ export function ExpenseModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 backdrop-blur-[1px]">
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#FAF7F2] border border-[#E6DDD0] shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#FAF7F2] border border-[#E6DDD0] shadow-2xl max-h-[90dvh] overflow-y-auto">
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[#E6DDD0] bg-white rounded-t-3xl">
           <div>
             <h3 className="font-display text-lg font-semibold text-[#3B2314]">
-              {isEdit ? 'Edit Expense' : 'Log Expense'}
+              {isEdit ? 'Edit Expense' : prefill?.recurring_id ? 'Log Fixed Monthly Bill' : 'Log Expense'}
             </h3>
             <p className="text-xs text-[#7C6A5C]">
               {defaultInvoiceLabel
@@ -186,7 +243,7 @@ export function ExpenseModal({
             e.preventDefault();
             save(false);
           }}
-          className="p-5 space-y-4"
+          className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
         >
           {/* Type Tabs */}
           <div className="grid grid-cols-4 gap-1.5">
@@ -204,6 +261,65 @@ export function ExpenseModal({
                 {EXPENSE_TYPE_LABELS[t]}
               </button>
             ))}
+          </div>
+
+          {/* Item / Title with Ingredient Autocomplete */}
+          <div className="relative">
+            <label className="block text-xs font-semibold text-[#5B3A26] mb-1">
+              {expenseType === 'ingredient' ? 'Ingredient Name *' : 'Item / Description *'}
+            </label>
+            <input
+              type="text"
+              value={title}
+              onFocus={() => setShowIngSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowIngSuggestions(false), 160)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setLastPickedHint(null);
+                setShowIngSuggestions(true);
+              }}
+              placeholder={
+                expenseType === 'ingredient'
+                  ? 'Type new or pick past ingredient...'
+                  : expenseType === 'operating'
+                    ? 'e.g. MSPDCL Electricity Bill'
+                    : expenseType === 'capital'
+                      ? 'e.g. Deck Oven / Stand Mixer'
+                      : 'e.g. Delivery rider / Custom cake topper'
+              }
+              className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2.5 text-sm"
+              required
+            />
+            {lastPickedHint && (
+              <p className="text-[11px] font-medium text-emerald-700 mt-1">{lastPickedHint}</p>
+            )}
+            {showIngSuggestions && matchingIngredients.length > 0 && (
+              <div className="absolute left-0 right-0 top-full mt-1 z-20 rounded-xl border border-[#E6DDD0] bg-white shadow-lg divide-y divide-[#F1ECE3] max-h-48 overflow-y-auto">
+                {matchingIngredients.map((ing) => (
+                  <button
+                    key={ing.title}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyIngredientSuggestion(ing);
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-[#FAF7F2] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#2A1A10] truncate">{ing.title}</p>
+                      <p className="text-[10px] text-[#7C6A5C] truncate">
+                        {ing.category}
+                        {ing.vendor_name ? ` · ${ing.vendor_name}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#3B2314] tabular-nums shrink-0">
+                      {formatINR(ing.last_amount_paise)}
+                      {ing.last_quantity ? ` / ${ing.last_quantity}${ing.unit ?? ''}` : ''}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Category chips + custom */}
@@ -231,29 +347,6 @@ export function ExpenseModal({
               onChange={(e) => setCategory(e.target.value)}
               placeholder="Or type custom category"
               className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2 text-sm"
-            />
-          </div>
-
-          {/* Item / Title */}
-          <div>
-            <label className="block text-xs font-semibold text-[#5B3A26] mb-1">
-              Item / Description *
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                expenseType === 'ingredient'
-                  ? 'e.g. Amul Butter / Dark Couverture'
-                  : expenseType === 'operating'
-                    ? 'e.g. MSPDCL Electricity Bill (Dec)'
-                    : expenseType === 'capital'
-                      ? 'e.g. Deck Oven / Stand Mixer'
-                      : 'e.g. Delivery rider / Custom cake topper'
-              }
-              className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2.5 text-sm"
-              required
             />
           </div>
 
@@ -291,7 +384,7 @@ export function ExpenseModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#5B3A26] mb-1">
-                  Quantity (optional)
+                  Quantity (for price trend)
                 </label>
                 <input
                   type="number"
@@ -299,7 +392,7 @@ export function ExpenseModal({
                   min="0"
                   value={quantity}
                   onChange={(e) => setQuantity(e.target.value)}
-                  placeholder="e.g. 2.5"
+                  placeholder="e.g. 500 or 2.5"
                   className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2 text-sm tabular-nums"
                 />
               </div>
@@ -444,14 +537,14 @@ export function ExpenseModal({
           {error && <p className="text-xs text-rose-600">{error}</p>}
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            {!isEdit && (
+            {!isEdit && !prefill?.recurring_id && (
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => save(true)}
                 className="flex-1 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] py-2.5 px-3 text-xs sm:text-sm font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
               >
-                Save & Add Another
+                Save &amp; Add Another
               </button>
             )}
             <button

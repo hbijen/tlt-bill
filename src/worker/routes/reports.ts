@@ -1,10 +1,10 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
 
 const reports = new Hono<AppEnv>();
 
-reports.use('*', requireAuth);
+reports.use('*', requireAuth, requireAdminOrSuperadmin);
 
 function isIsoDate(v: string | undefined): v is string {
   return Boolean(v && /^\d{4}-\d{2}-\d{2}$/.test(v));
@@ -46,7 +46,11 @@ function quarterSortKey(isoDate: string): number {
 
 function csvCell(val: unknown): string {
   if (val === null || val === undefined) return '';
-  const s = String(val);
+  let s = String(val);
+  // Prevent spreadsheet formula injection (Excel / Sheets / LibreOffice)
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (s.includes('"') || s.includes(',') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
@@ -72,77 +76,39 @@ reports.get('/', async (c) => {
   const expDate = buildDateFilter('e.expense_date', from, to);
 
   const [
-    invSummary,
-    paySummary,
     payModes,
-    expSummary,
     expCategories,
     monthlyInv,
     monthlyPay,
     monthlyExp,
     topItems,
     topClients,
-  ] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT COUNT(*) AS invoice_count,
-              COALESCE(SUM(i.total_paise), 0) AS billed_paise,
-              COALESCE(SUM(i.discount_paise), 0) AS discount_paise,
-              COALESCE(SUM(i.balance_paise), 0) AS outstanding_paise
-       FROM invoices i
-       WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft', 'cancelled')${invDate.sql}`
-    )
-      .bind(...invDate.params)
-      .first<any>(),
-    c.env.DB.prepare(
-      `SELECT COUNT(*) AS payment_count,
-              COALESCE(SUM(p.amount_paise), 0) AS collected_paise
-       FROM payments p
-       WHERE p.deleted_at IS NULL${payDate.sql}`
-    )
-      .bind(...payDate.params)
-      .first<any>(),
+  ] = await c.env.DB.batch([
     c.env.DB.prepare(
       `SELECT p.mode, COUNT(*) AS count, COALESCE(SUM(p.amount_paise), 0) AS total_paise
        FROM payments p
        WHERE p.deleted_at IS NULL${payDate.sql}
        GROUP BY p.mode
        ORDER BY total_paise DESC`
-    )
-      .bind(...payDate.params)
-      .all<any>(),
-    c.env.DB.prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN e.expense_type = 'ingredient' THEN e.amount_paise ELSE 0 END), 0) AS ingredient_paise,
-         COALESCE(SUM(CASE WHEN e.expense_type = 'fulfillment' THEN e.amount_paise ELSE 0 END), 0) AS fulfillment_paise,
-         COALESCE(SUM(CASE WHEN e.expense_type = 'operating' THEN e.amount_paise ELSE 0 END), 0) AS operating_paise,
-         COALESCE(SUM(CASE WHEN e.expense_type = 'capital' THEN e.amount_paise ELSE 0 END), 0) AS capital_paise,
-         COALESCE(SUM(CASE WHEN LOWER(e.category) = 'electricity' THEN e.amount_paise ELSE 0 END), 0) AS electricity_paise,
-         COALESCE(SUM(e.amount_paise), 0) AS total_paise
-       FROM expenses e
-       WHERE e.deleted_at IS NULL${expDate.sql}`
-    )
-      .bind(...expDate.params)
-      .first<any>(),
+    ).bind(...payDate.params),
     c.env.DB.prepare(
       `SELECT e.expense_type, e.category, COUNT(*) AS count, COALESCE(SUM(e.amount_paise), 0) AS total_paise
        FROM expenses e
        WHERE e.deleted_at IS NULL${expDate.sql}
        GROUP BY e.expense_type, e.category
        ORDER BY total_paise DESC`
-    )
-      .bind(...expDate.params)
-      .all<any>(),
+    ).bind(...expDate.params),
     c.env.DB.prepare(
       `SELECT substr(i.issue_date, 1, 7) AS month,
               COUNT(*) AS invoice_count,
-              COALESCE(SUM(i.total_paise), 0) AS billed_paise
+              COALESCE(SUM(i.total_paise), 0) AS billed_paise,
+              COALESCE(SUM(i.discount_paise), 0) AS discount_paise,
+              COALESCE(SUM(i.balance_paise), 0) AS outstanding_paise
        FROM invoices i
        WHERE i.deleted_at IS NULL AND i.status NOT IN ('draft', 'cancelled')${invDate.sql}
        GROUP BY month
        ORDER BY month DESC`
-    )
-      .bind(...invDate.params)
-      .all<any>(),
+    ).bind(...invDate.params),
     c.env.DB.prepare(
       `SELECT substr(p.payment_date, 1, 7) AS month,
               COALESCE(SUM(p.amount_paise), 0) AS collected_paise
@@ -150,9 +116,7 @@ reports.get('/', async (c) => {
        WHERE p.deleted_at IS NULL${payDate.sql}
        GROUP BY month
        ORDER BY month DESC`
-    )
-      .bind(...payDate.params)
-      .all<any>(),
+    ).bind(...payDate.params),
     c.env.DB.prepare(
       `SELECT substr(e.expense_date, 1, 7) AS month,
               COALESCE(SUM(CASE WHEN e.expense_type = 'ingredient' THEN e.amount_paise ELSE 0 END), 0) AS ingredient_paise,
@@ -163,9 +127,7 @@ reports.get('/', async (c) => {
        WHERE e.deleted_at IS NULL${expDate.sql}
        GROUP BY month
        ORDER BY month DESC`
-    )
-      .bind(...expDate.params)
-      .all<any>(),
+    ).bind(...expDate.params),
     c.env.DB.prepare(
       `SELECT ii.name,
               ROUND(SUM(ii.quantity), 2) AS total_qty,
@@ -177,9 +139,7 @@ reports.get('/', async (c) => {
        GROUP BY LOWER(TRIM(ii.name))
        ORDER BY total_paise DESC
        LIMIT 15`
-    )
-      .bind(...invDate.params)
-      .all<any>(),
+    ).bind(...invDate.params),
     c.env.DB.prepare(
       `SELECT cl.id AS client_id,
               cl.name AS client_name,
@@ -193,10 +153,43 @@ reports.get('/', async (c) => {
        GROUP BY cl.id
        ORDER BY total_paise DESC
        LIMIT 15`
-    )
-      .bind(...invDate.params)
-      .all<any>(),
+    ).bind(...invDate.params),
   ]);
+
+  // Derive summaries in JS from grouped results (eliminates 3 full-table scans)
+  let invoiceCount = 0;
+  let billedPaise = 0;
+  let discountPaise = 0;
+  let outstandingPaise = 0;
+  for (const r of (monthlyInv.results ?? []) as any[]) {
+    invoiceCount += Number(r.invoice_count ?? 0);
+    billedPaise += Number(r.billed_paise ?? 0);
+    discountPaise += Number(r.discount_paise ?? 0);
+    outstandingPaise += Number(r.outstanding_paise ?? 0);
+  }
+
+  let paymentCount = 0;
+  let collectedPaise = 0;
+  for (const r of (payModes.results ?? []) as any[]) {
+    paymentCount += Number(r.count ?? 0);
+    collectedPaise += Number(r.total_paise ?? 0);
+  }
+
+  let ingredientPaise = 0;
+  let fulfillmentPaise = 0;
+  let operatingPaise = 0;
+  let capitalPaise = 0;
+  let electricityPaise = 0;
+  let totalExpPaise = 0;
+  for (const r of (expCategories.results ?? []) as any[]) {
+    const amt = Number(r.total_paise ?? 0);
+    totalExpPaise += amt;
+    if (r.expense_type === 'ingredient') ingredientPaise += amt;
+    else if (r.expense_type === 'fulfillment') fulfillmentPaise += amt;
+    else if (r.expense_type === 'operating') operatingPaise += amt;
+    else if (r.expense_type === 'capital') capitalPaise += amt;
+    if (String(r.category ?? '').toLowerCase() === 'electricity') electricityPaise += amt;
+  }
 
   // Merge monthly series
   const monthMap = new Map<
@@ -233,7 +226,7 @@ reports.get('/', async (c) => {
 
   const quarterMap = new Map<string, { label: string; sortKey: number; invoiceCount: number; turnoverPaise: number }>();
 
-  for (const r of monthlyInv.results ?? []) {
+  for (const r of (monthlyInv.results ?? []) as any[]) {
     const m = ensureMonth(r.month);
     m.invoiceCount = Number(r.invoice_count ?? 0);
     m.billedPaise = Number(r.billed_paise ?? 0);
@@ -245,11 +238,11 @@ reports.get('/', async (c) => {
     q.turnoverPaise += m.billedPaise;
     quarterMap.set(qLabel, q);
   }
-  for (const r of monthlyPay.results ?? []) {
+  for (const r of (monthlyPay.results ?? []) as any[]) {
     const m = ensureMonth(r.month);
     m.collectedPaise = Number(r.collected_paise ?? 0);
   }
-  for (const r of monthlyExp.results ?? []) {
+  for (const r of (monthlyExp.results ?? []) as any[]) {
     const m = ensureMonth(r.month);
     m.ingredientPaise = Number(r.ingredient_paise ?? 0);
     m.fulfillmentPaise = Number(r.fulfillment_paise ?? 0);
@@ -270,15 +263,7 @@ reports.get('/', async (c) => {
     .sort((a, b) => b.sortKey - a.sortKey)
     .map(({ label, invoiceCount, turnoverPaise }) => ({ label, invoiceCount, turnoverPaise }));
 
-  const billedPaise = Number(invSummary?.billed_paise ?? 0);
-  const collectedPaise = Number(paySummary?.collected_paise ?? 0);
-  const ingredientPaise = Number(expSummary?.ingredient_paise ?? 0);
-  const fulfillmentPaise = Number(expSummary?.fulfillment_paise ?? 0);
-  const operatingPaise = Number(expSummary?.operating_paise ?? 0);
-  const capitalPaise = Number(expSummary?.capital_paise ?? 0);
-  const electricityPaise = Number(expSummary?.electricity_paise ?? 0);
   const operatingTotalPaise = ingredientPaise + fulfillmentPaise + operatingPaise;
-  const totalExpPaise = Number(expSummary?.total_paise ?? 0);
   const operatingProfitPaise = collectedPaise - operatingTotalPaise;
   const netCashFlowPaise = collectedPaise - totalExpPaise;
   const operatingMarginPct =
@@ -287,11 +272,11 @@ reports.get('/', async (c) => {
   return c.json({
     range: { from: from || null, to: to || null },
     summary: {
-      invoiceCount: Number(invSummary?.invoice_count ?? 0),
+      invoiceCount,
       billedPaise,
-      discountPaise: Number(invSummary?.discount_paise ?? 0),
-      outstandingPaise: Number(invSummary?.outstanding_paise ?? 0),
-      paymentCount: Number(paySummary?.payment_count ?? 0),
+      discountPaise,
+      outstandingPaise,
+      paymentCount,
       collectedPaise,
       ingredientPaise,
       fulfillmentPaise,
@@ -343,7 +328,7 @@ reports.get('/export', async (c) => {
   const rangeTag = from || to ? `${from || 'start'}-to-${to || 'now'}` : 'all-time';
 
   let csv = '';
-  let filename = `tlt-${kind}-${rangeTag}.csv`;
+  let filename = `billing-${kind}-${rangeTag}.csv`;
 
   if (kind === 'invoices') {
     const f = buildDateFilter('i.issue_date', from, to);

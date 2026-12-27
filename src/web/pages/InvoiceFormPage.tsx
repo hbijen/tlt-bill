@@ -9,7 +9,7 @@ import {
   todayISO,
 } from '../../shared/format';
 import {
-  useClients,
+  useClientsLite,
   useCreateClientMutation,
   useCreateInvoiceMutation,
   useInvoice,
@@ -47,7 +47,7 @@ export function InvoiceFormPage() {
   const navigate = useNavigate();
 
   const { data: settingsData } = useSettings();
-  const { data: clientsData } = useClients('', 300);
+  const { data: clientsData } = useClientsLite();
   const { data: productsData } = useProducts('', '');
   const { data: existingData, isLoading: loadingExisting } = useInvoice(id);
 

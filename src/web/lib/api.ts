@@ -58,6 +58,29 @@ export async function apiFetch<T = any>(path: string, init: RequestInit = {}): P
   return data as T;
 }
 
+export async function apiUploadForm<T = any>(
+  path: string,
+  formData: FormData,
+  method: 'PUT' | 'POST' = 'PUT'
+): Promise<T> {
+  const headers: Record<string, string> = {};
+  const pinToken = getPinToken();
+  if (pinToken) {
+    headers['X-Pin-Unlock'] = pinToken;
+  }
+  const res = await fetch(path, {
+    method,
+    body: formData,
+    headers,
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, (data as any)?.error || `Upload failed (${res.status})`, data);
+  }
+  return data as T;
+}
+
 export async function apiUploadBinary<T = any>(
   path: string,
   blob: Blob,

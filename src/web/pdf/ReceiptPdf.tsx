@@ -259,8 +259,7 @@ export function ReceiptPdf({ payment, client, allocations, settings, logoUrl }: 
         ) : null}
 
         <Text style={styles.footer}>
-          {settings.default_receipt_footer ||
-            'Payment received with thanks — Twinkle Little Tart.'}
+          {settings.default_receipt_footer || 'Payment received with thanks.'}
         </Text>
       </Page>
     </Document>

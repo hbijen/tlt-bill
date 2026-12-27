@@ -22,12 +22,70 @@ import {
   requireSuperadmin,
   resolveSession,
 } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 
 const auth = new Hono<AppEnv>();
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365; // 365 days (RFC 6265bis <= 400d); server enforces 180-day idle expiry
 const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 15 * 60 * 1000;
+const LOGIN_RATE_MAX_ATTEMPTS = 8;
+const LOGIN_RATE_WINDOW_MS = 15 * 60 * 1000;
+
+function getClientIpKey(c: any): string {
+  const ip =
+    c.req.header('cf-connecting-ip') ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'local';
+  return `ip:${ip.slice(0, 64)}`;
+}
+
+async function checkLoginRateLimit(db: D1Database, key: string): Promise<{ blocked: boolean; minsLeft: number }> {
+  const row = await db
+    .prepare(`SELECT attempts, window_start, locked_until FROM login_rate_limits WHERE key = ?`)
+    .bind(key)
+    .first<{ attempts: number; window_start: string; locked_until: string | null }>();
+  if (!row?.locked_until) return { blocked: false, minsLeft: 0 };
+  const lockedMs = Date.parse(row.locked_until);
+  if (Number.isFinite(lockedMs) && lockedMs > Date.now()) {
+    return { blocked: true, minsLeft: Math.max(1, Math.ceil((lockedMs - Date.now()) / 60_000)) };
+  }
+  return { blocked: false, minsLeft: 0 };
+}
+
+async function recordLoginFailure(db: D1Database, key: string): Promise<void> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const row = await db
+    .prepare(`SELECT attempts, window_start FROM login_rate_limits WHERE key = ?`)
+    .bind(key)
+    .first<{ attempts: number; window_start: string }>();
+
+  let attempts = 1;
+  let windowStart = nowIso;
+  if (row) {
+    const startMs = Date.parse(row.window_start);
+    if (Number.isFinite(startMs) && nowMs - startMs <= LOGIN_RATE_WINDOW_MS) {
+      attempts = Number(row.attempts ?? 0) + 1;
+      windowStart = row.window_start;
+    }
+  }
+
+  const lockedUntil =
+    attempts >= LOGIN_RATE_MAX_ATTEMPTS ? new Date(nowMs + LOGIN_RATE_WINDOW_MS).toISOString() : null;
+  await db
+    .prepare(
+      `INSERT INTO login_rate_limits (key, attempts, window_start, locked_until)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET attempts = excluded.attempts, window_start = excluded.window_start, locked_until = excluded.locked_until`
+    )
+    .bind(key, attempts >= LOGIN_RATE_MAX_ATTEMPTS ? 0 : attempts, windowStart, lockedUntil)
+    .run();
+}
+
+async function clearLoginRateLimit(db: D1Database, key: string): Promise<void> {
+  await db.prepare(`DELETE FROM login_rate_limits WHERE key = ?`).bind(key).run();
+}
 
 function canManageRole(actorRole: string, targetRole: string): boolean {
   if (actorRole === 'superadmin') return targetRole === 'admin' || targetRole === 'staff';
@@ -109,17 +167,29 @@ async function createSession(
 }
 
 auth.get('/status', async (c) => {
-  const userCountRow = await c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM users`).first<{
-    cnt: number;
-  }>();
-  const needsSetup = Number(userCountRow?.cnt ?? 0) === 0;
   const token = getCookie(c, SESSION_COOKIE_NAME);
   const resolved = await resolveSession(c.env.DB, token);
   if (token && !resolved) {
     deleteCookie(c, SESSION_COOKIE_NAME, { path: '/' });
   }
 
+  let needsSetup = false;
+  if (!resolved) {
+    const userCountRow = await c.env.DB.prepare(`SELECT COUNT(*) AS cnt FROM users`).first<{
+      cnt: number;
+    }>();
+    needsSetup = Number(userCountRow?.cnt ?? 0) === 0;
+  }
+
   let pinState: 'not_required' | 'setup_required' | 'pin_required' | 'unlocked' | null = null;
+  let settings: Record<string, unknown> | null = null;
+  let branding: {
+    business_name: string;
+    app_name: string;
+    tagline: string | null;
+    logo_r2_key: string | null;
+  } | null = null;
+
   if (resolved) {
     if (resolved.user.role === 'superadmin') {
       pinState = 'not_required';
@@ -129,7 +199,41 @@ auth.get('/status', async (c) => {
       // Header-only check ensures fresh app/PWA open (empty sessionStorage) always asks for PIN
       const unlockedByHeader = await isPinUnlocked(c, resolved, true);
       pinState = unlockedByHeader ? 'unlocked' : 'pin_required';
+      if (pinState === 'pin_required') {
+        deleteCookie(c, PIN_UNLOCK_COOKIE_NAME, { path: '/' });
+      }
     }
+
+    if (pinState === 'not_required' || pinState === 'unlocked') {
+      settings = await c.env.DB.prepare(`SELECT * FROM settings WHERE id = 1`).first<
+        Record<string, unknown>
+      >();
+      if (settings) {
+        branding = {
+          business_name: String(settings.business_name ?? 'Billing'),
+          app_name: String(settings.app_name ?? settings.business_name ?? 'Billing'),
+          tagline: (settings.tagline as string | null) ?? null,
+          logo_r2_key: (settings.logo_r2_key as string | null) ?? null,
+        };
+      }
+    }
+  }
+
+  if (!branding) {
+    const bRow = await c.env.DB.prepare(
+      `SELECT business_name, app_name, tagline, logo_r2_key FROM settings WHERE id = 1`
+    ).first<{
+      business_name: string | null;
+      app_name: string | null;
+      tagline: string | null;
+      logo_r2_key: string | null;
+    }>();
+    branding = {
+      business_name: bRow?.business_name || 'Billing',
+      app_name: bRow?.app_name || bRow?.business_name || 'Billing',
+      tagline: bRow?.tagline ?? null,
+      logo_r2_key: bRow?.logo_r2_key ?? null,
+    };
   }
 
   return c.json({
@@ -137,6 +241,8 @@ auth.get('/status', async (c) => {
     authenticated: Boolean(resolved),
     user: resolved?.user ?? null,
     pinState,
+    branding,
+    ...(settings ? { settings } : {}),
   });
 });
 
@@ -195,6 +301,15 @@ auth.post(
   async (c) => {
     const { code, deviceLabel } = c.req.valid('json');
     const now = new Date().toISOString();
+    const rateKey = getClientIpKey(c);
+
+    const limit = await checkLoginRateLimit(c.env.DB, rateKey);
+    if (limit.blocked) {
+      return c.json(
+        { error: `Too many failed login attempts. Try again in ${limit.minsLeft} min.` },
+        429
+      );
+    }
 
     // Superadmin login: 32-character secret code (no 4-digit PIN required)
     if (code.length === 32) {
@@ -205,6 +320,7 @@ auth.post(
       for (const admin of superadmins.results ?? []) {
         const ok = await verifySuperadminCode(code, admin.code_hash);
         if (ok) {
+          await clearLoginRateLimit(c.env.DB, rateKey);
           const { rawToken } = await createSession(
             c.env.DB,
             admin.id,
@@ -219,6 +335,7 @@ auth.post(
           });
         }
       }
+      await recordLoginFailure(c.env.DB, rateKey);
       return c.json({ error: 'Invalid code' }, 401);
     }
 
@@ -237,8 +354,10 @@ auth.post(
       .first<{ id: string; label: string; role: 'admin' | 'staff'; target_user_id: string | null }>();
 
     if (!redeemed) {
+      await recordLoginFailure(c.env.DB, rateKey);
       return c.json({ error: 'Invalid, expired, or already-used code' }, 401);
     }
+    await clearLoginRateLimit(c.env.DB, rateKey);
 
     let userId: string;
     let userLabel = redeemed.label;
@@ -587,6 +706,13 @@ auth.post(
       expiresInDays ?? 30
     );
 
+    await logAudit(c.env.DB, actor, {
+      action: 'user.create',
+      entityType: 'user',
+      entityId: userId,
+      summary: `Created ${role} user "${label}"`,
+    });
+
     return c.json(
       {
         user: { id: userId, label, role, is_active: 1, has_pin: 0, created_at: now },
@@ -646,6 +772,13 @@ auth.post(
       body.expiresInDays ?? 30
     );
 
+    await logAudit(c.env.DB, actor, {
+      action: 'user.regenerate_code',
+      entityType: 'user',
+      entityId: target.id,
+      summary: `Generated new one-time login code for "${target.label}"`,
+    });
+
     return c.json(
       {
         user: { id: target.id, label: target.label, role: target.role },
@@ -676,6 +809,13 @@ auth.post('/users/:id/reset-pin', requireAuth, requireAdminOrSuperadmin, async (
     ).bind(targetId),
     c.env.DB.prepare(`UPDATE sessions SET pin_unlock_hash = NULL WHERE user_id = ?`).bind(targetId),
   ]);
+
+  await logAudit(c.env.DB, actor, {
+    action: 'user.reset_pin',
+    entityType: 'user',
+    entityId: targetId,
+    summary: `Reset 4-digit PIN for user ID ${targetId}`,
+  });
 
   return c.json({ ok: true });
 });
@@ -724,6 +864,12 @@ auth.patch(
           ).bind(targetId),
         ]);
       }
+      await logAudit(c.env.DB, actor, {
+        action: data.is_active ? 'user.enable' : 'user.disable',
+        entityType: 'user',
+        entityId: targetId,
+        summary: `${data.is_active ? 'Enabled' : 'Disabled'} user ID ${targetId}`,
+      });
     }
 
     return c.json({ ok: true });
@@ -791,6 +937,12 @@ auth.delete('/sessions/:id', requireAuth, requireAdminOrSuperadmin, async (c) =>
   await c.env.DB.prepare(`UPDATE sessions SET revoked_at = ?, pin_unlock_hash = NULL WHERE id = ?`)
     .bind(new Date().toISOString(), id)
     .run();
+  await logAudit(c.env.DB, actor, {
+    action: 'session.revoke',
+    entityType: 'session',
+    entityId: id,
+    summary: `Revoked active session ${id}`,
+  });
   return c.json({ ok: true });
 });
 

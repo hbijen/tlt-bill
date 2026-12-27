@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Loader2, Plus, Search } from 'lucide-react';
 import { formatDateIN, formatINR } from '../../shared/format';
@@ -9,7 +9,21 @@ export function QuotesPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('all');
-  const { data, isLoading } = useQuotes(q, status);
+  const { data, isLoading } = useQuotes('', 'all');
+
+  const filteredQuotes = useMemo(() => {
+    const list = data?.quotes ?? [];
+    const term = q.trim().toLowerCase();
+    return list.filter((qt) => {
+      if (status !== 'all' && qt.status !== status) return false;
+      if (!term) return true;
+      return (
+        qt.number.toLowerCase().includes(term) ||
+        (qt.client_name ?? '').toLowerCase().includes(term) ||
+        (qt.client_phone ?? '').toLowerCase().includes(term)
+      );
+    });
+  }, [data?.quotes, q, status]);
 
   return (
     <div className="space-y-5">
@@ -63,11 +77,11 @@ export function QuotesPage() {
           <div className="py-12 flex items-center justify-center gap-2 text-sm text-[#7C6A5C]">
             <Loader2 className="w-4 h-4 animate-spin" /> Loading quotes...
           </div>
-        ) : !data?.quotes.length ? (
+        ) : !filteredQuotes.length ? (
           <div className="py-12 text-center text-sm text-[#7C6A5C]">No quotes found.</div>
         ) : (
           <div className="divide-y divide-[#F1ECE3]">
-            {data.quotes.map((qt) => (
+            {filteredQuotes.map((qt) => (
               <Link
                 key={qt.id}
                 to={`/quotes/${qt.id}`}

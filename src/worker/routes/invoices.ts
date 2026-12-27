@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 import { generateId, generateToken } from '../lib/crypto';
 import { allocateSequence } from '../lib/numbering';
 import { recomputeClientBalance, recomputeInvoiceBalances } from '../lib/balances';
@@ -88,29 +89,28 @@ invoices.get('/', async (c) => {
   }
   const where = conditions.length > 0 ? conditions.join(' AND ') : '1=1';
 
-  const [rows, totalRow] = await Promise.all([
+  const [rows, totalRes] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT i.*, c.name AS client_name, c.phone AS client_phone
+      `SELECT i.id, i.client_id, i.number, i.status, i.issue_date, i.total_paise, i.paid_paise,
+              i.balance_paise, i.event_name, i.tag, i.share_token, i.pdf_r2_key,
+              c.name AS client_name, c.phone AS client_phone
        FROM invoices i
        JOIN clients c ON c.id = i.client_id
        WHERE ${where}
        ORDER BY i.issue_date DESC, i.created_at DESC
        LIMIT ? OFFSET ?`
-    )
-      .bind(...params, limit, offset)
-      .all(),
+    ).bind(...params, limit, offset),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS cnt
        FROM invoices i
        JOIN clients c ON c.id = i.client_id
        WHERE ${where}`
-    )
-      .bind(...params)
-      .first<{ cnt: number }>(),
+    ).bind(...params),
   ]);
 
+  const totalRow = totalRes?.results?.[0] as { cnt: number } | undefined;
   return c.json({
-    invoices: rows.results ?? [],
+    invoices: rows?.results ?? [],
     total: Number(totalRow?.cnt ?? 0),
   });
 });
@@ -134,13 +134,14 @@ invoices.post('/', zValidator('json', invoiceBodySchema), async (c) => {
   const now = new Date().toISOString();
   const status = data.status === 'draft' ? 'draft' : 'sent';
   const balancePaise = totalPaise;
+  const actor = c.get('user');
 
   await c.env.DB.prepare(
     `INSERT INTO invoices
      (id, client_id, number, status, issue_date, due_date, subtotal_paise, discount_value, is_amount_discount,
       discount_paise, tax_mode, total_paise, deposit_requested_paise, paid_paise, balance_paise,
-      tag, event_name, public_notes, private_notes, terms, share_token, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'composition', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      tag, event_name, public_notes, private_notes, terms, share_token, created_by_id, created_by_label, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'composition', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
@@ -162,6 +163,8 @@ invoices.post('/', zValidator('json', invoiceBodySchema), async (c) => {
       data.private_notes || null,
       data.terms || null,
       shareToken,
+      actor.id,
+      actor.label,
       now,
       now
     )
@@ -189,8 +192,8 @@ invoices.post('/', zValidator('json', invoiceBodySchema), async (c) => {
   );
   await c.env.DB.batch(itemStmts);
 
+  const newClientBalance = await recomputeClientBalance(c.env.DB, data.client_id);
   if (status !== 'draft') {
-    const newClientBalance = await recomputeClientBalance(c.env.DB, data.client_id);
     await c.env.DB.prepare(
       `INSERT INTO ledger_entries (id, client_id, entity_type, entity_id, adjustment_paise, balance_after_paise, notes, created_at)
        VALUES (?, ?, 'invoice', ?, ?, ?, ?, ?)`
@@ -200,47 +203,55 @@ invoices.post('/', zValidator('json', invoiceBodySchema), async (c) => {
   }
 
   const invoice = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`).bind(id).first();
+  await logAudit(c.env.DB, actor, {
+    action: 'invoice.create',
+    entityType: 'invoice',
+    entityId: id,
+    summary: `Created bill ${number} (${status}, ₹${(totalPaise / 100).toFixed(2)})`,
+  });
   return c.json({ invoice, id }, 201);
 });
 
 invoices.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const invoice = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`).bind(id).first<any>();
+  const invoice = await c.env.DB.prepare(
+    `SELECT * FROM invoices WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<any>();
   if (!invoice) {
     return c.json({ error: 'Invoice not found' }, 404);
   }
-  const [items, client, contacts, payments, quote, linkedExpenses] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order ASC`)
-      .bind(id)
-      .all(),
-    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(invoice.client_id).first(),
-    c.env.DB.prepare(
-      `SELECT * FROM client_contacts WHERE client_id = ? ORDER BY is_primary DESC, created_at ASC`
-    )
-      .bind(invoice.client_id)
-      .all(),
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(`SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY sort_order ASC`).bind(
+      id
+    ),
+    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(invoice.client_id),
     c.env.DB.prepare(
       `SELECT p.*, pa.amount_paise AS allocated_paise
        FROM payment_allocations pa
        JOIN payments p ON p.id = pa.payment_id
        WHERE pa.invoice_id = ? AND pa.deleted_at IS NULL AND p.deleted_at IS NULL
        ORDER BY p.payment_date DESC, p.created_at DESC`
-    )
-      .bind(id)
-      .all(),
-    invoice.quote_id
-      ? c.env.DB.prepare(`SELECT id, number, issue_date FROM quotes WHERE id = ?`)
-          .bind(invoice.quote_id)
-          .first()
-      : Promise.resolve(null),
+    ).bind(id),
     c.env.DB.prepare(
       `SELECT * FROM expenses WHERE invoice_id = ? AND deleted_at IS NULL ORDER BY expense_date DESC, created_at DESC`
-    )
-      .bind(id)
-      .all<any>(),
-  ]);
+    ).bind(id),
+  ];
+  if (invoice.quote_id) {
+    stmts.push(
+      c.env.DB.prepare(`SELECT id, number, issue_date FROM quotes WHERE id = ?`).bind(
+        invoice.quote_id
+      )
+    );
+  }
+  const results = await c.env.DB.batch(stmts);
+  const itemsList = results[0]?.results ?? [];
+  const clientRow = results[1]?.results?.[0] ?? null;
+  const paymentsList = results[2]?.results ?? [];
+  const expensesList = (results[3]?.results ?? []) as any[];
+  const quoteRow = invoice.quote_id ? (results[4]?.results?.[0] ?? null) : null;
 
-  const expensesList = linkedExpenses.results ?? [];
   const fulfillmentCostPaise = expensesList.reduce(
     (sum: number, e: any) => sum + Number(e.amount_paise ?? 0),
     0
@@ -248,11 +259,11 @@ invoices.get('/:id', async (c) => {
 
   return c.json({
     invoice,
-    items: items.results ?? [],
-    client,
-    contacts: contacts.results ?? [],
-    payments: payments.results ?? [],
-    quote,
+    items: itemsList,
+    client: clientRow,
+    contacts: [],
+    payments: paymentsList,
+    quote: quoteRow,
     expenses: expensesList,
     fulfillment_cost_paise: fulfillmentCostPaise,
   });
@@ -260,7 +271,9 @@ invoices.get('/:id', async (c) => {
 
 invoices.patch('/:id', zValidator('json', invoiceBodySchema.partial()), async (c) => {
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`)
+  const existing = await c.env.DB.prepare(
+    `SELECT * FROM invoices WHERE id = ? AND deleted_at IS NULL`
+  )
     .bind(id)
     .first<any>();
   if (!existing) return c.json({ error: 'Invoice not found' }, 404);
@@ -363,14 +376,22 @@ invoices.patch('/:id', zValidator('json', invoiceBodySchema.partial()), async (c
   }
 
   const updated = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`).bind(id).first();
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'invoice.update',
+    entityType: 'invoice',
+    entityId: id,
+    summary: `Updated bill ${data.number ?? existing.number}`,
+  });
   return c.json({ invoice: updated });
 });
 
-invoices.delete('/:id', async (c) => {
+invoices.delete('/:id', requireAdminOrSuperadmin, async (c) => {
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare(`SELECT id, client_id FROM invoices WHERE id = ?`)
+  const existing = await c.env.DB.prepare(
+    `SELECT id, client_id, number FROM invoices WHERE id = ? AND deleted_at IS NULL`
+  )
     .bind(id)
-    .first<{ id: string; client_id: string }>();
+    .first<{ id: string; client_id: string; number: string }>();
   if (!existing) return c.json({ error: 'Invoice not found' }, 404);
   const now = new Date().toISOString();
   await c.env.DB.prepare(
@@ -379,13 +400,19 @@ invoices.delete('/:id', async (c) => {
     .bind(now, now, id)
     .run();
   await recomputeClientBalance(c.env.DB, existing.client_id);
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'invoice.delete',
+    entityType: 'invoice',
+    entityId: id,
+    summary: `Deleted bill ${existing.number}`,
+  });
   return c.json({ ok: true });
 });
 
 invoices.put('/:id/pdf', async (c) => {
   const id = c.req.param('id');
   const inv = await c.env.DB.prepare(
-    `SELECT id, number, issue_date, share_token FROM invoices WHERE id = ?`
+    `SELECT id, number, issue_date, share_token FROM invoices WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(id)
     .first<{ id: string; number: string; issue_date: string; share_token: string }>();
@@ -437,11 +464,14 @@ invoices.post(
   ),
   async (c) => {
     const id = c.req.param('id');
-    const inv = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`)
+    const inv = await c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ? AND deleted_at IS NULL`)
       .bind(id)
       .first<any>();
-    if (!inv || inv.deleted_at) {
+    if (!inv) {
       return c.json({ error: 'Invoice not found' }, 404);
+    }
+    if (inv.status === 'cancelled') {
+      return c.json({ error: 'Cannot record payment on a cancelled invoice' }, 400);
     }
 
     const data = c.req.valid('json');
@@ -453,10 +483,11 @@ invoices.post(
     const now = new Date().toISOString();
     const appliedPaise = Math.min(data.amount_paise, Math.max(0, inv.balance_paise || inv.total_paise));
 
+    const actor = c.get('user');
     await c.env.DB.prepare(
       `INSERT INTO payments
-       (id, client_id, number, amount_paise, applied_paise, payment_date, mode, reference, notes, share_token, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, client_id, number, amount_paise, applied_paise, payment_date, mode, reference, notes, share_token, created_by_id, created_by_label, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         paymentId,
@@ -469,6 +500,8 @@ invoices.post(
         data.reference || null,
         data.notes || null,
         shareToken,
+        actor.id,
+        actor.label,
         now,
         now
       )
@@ -509,6 +542,13 @@ invoices.post(
       c.env.DB.prepare(`SELECT * FROM invoices WHERE id = ?`).bind(id).first(),
       c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(inv.client_id).first(),
     ]);
+
+    await logAudit(c.env.DB, actor, {
+      action: 'payment.create',
+      entityType: 'payment',
+      entityId: paymentId,
+      summary: `Recorded payment RCP-${seq.number} (₹${(data.amount_paise / 100).toFixed(2)}, ${data.mode}) for ${inv.number}`,
+    });
 
     return c.json({ payment, invoice: updatedInvoice, client }, 201);
   }

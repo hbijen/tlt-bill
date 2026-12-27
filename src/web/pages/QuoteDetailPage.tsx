@@ -11,8 +11,10 @@ import {
 import { renderAndUploadQuotePdf } from '../pdf/pdfService';
 import { StatusBadge } from '../components/StatusBadge';
 import { ShareDocumentBar } from '../components/ShareDocumentBar';
+import type { AuthUser } from '../lib/types';
 
-export function QuoteDetailPage() {
+export function QuoteDetailPage({ user }: { user: AuthUser }) {
+  const canDelete = user.role === 'superadmin' || user.role === 'admin';
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data, isLoading } = useQuote(id);
@@ -91,12 +93,14 @@ export function QuoteDetailPage() {
           >
             <Edit3 className="w-4 h-4" /> Edit
           </Link>
-          <button
-            onClick={handleDelete}
-            className="rounded-xl border border-rose-200 bg-white p-2.5 text-rose-600 cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {canDelete && (
+            <button
+              onClick={handleDelete}
+              className="rounded-xl border border-rose-200 bg-white p-2.5 text-rose-600 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -110,7 +114,7 @@ export function QuoteDetailPage() {
         hasPdfInR2={Boolean(quote.pdf_r2_key)}
         pdfGeneratedAt={quote.pdf_generated_at}
         filename={`Q-${quote.number}.pdf`}
-        messageText={`Hi ${client.name}, here is your quote (#${quote.number}) from Twinkle Little Tart for ${formatINRPlain(quote.total_paise)}${quote.deposit_requested_paise > 0 ? ` (Advance requested: ${formatINRPlain(quote.deposit_requested_paise)})` : ''}.`}
+        messageText={`Hi ${client.name}, here is your quote (#${quote.number}) from ${settingsData?.settings?.business_name || 'us'} for ${formatINRPlain(quote.total_paise)}${quote.deposit_requested_paise > 0 ? ` (Advance requested: ${formatINRPlain(quote.deposit_requested_paise)})` : ''}.`}
         onEnsurePdf={async () => {
           if (!settingsData?.settings) throw new Error('Settings not loaded');
           const res = await renderAndUploadQuotePdf({

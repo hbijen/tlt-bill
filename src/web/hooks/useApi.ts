@@ -1,11 +1,16 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, apiUploadBinary, clearPinToken, setPinToken } from '../lib/api';
+import { apiFetch, apiUploadBinary, apiUploadForm, clearPinToken, setPinToken } from '../lib/api';
+import { createMinimizedQrLogo } from '../lib/imageResize';
 import type {
+  AuditLogEntry,
   AuthUser,
+  BackupEntry,
   Client,
   ClientContact,
   Expense,
   ExpenseSummary,
+  IngredientSuggestion,
+  IngredientTrend,
   InviteCode,
   Invoice,
   LedgerEntry,
@@ -13,7 +18,9 @@ import type {
   ManagedUser,
   Payment,
   Product,
+  PublicBranding,
   Quote,
+  RecurringExpense,
   ReportData,
   SessionRecord,
   Settings,
@@ -22,16 +29,24 @@ import type {
 export type PinState = 'not_required' | 'setup_required' | 'pin_required' | 'unlocked' | null;
 
 export function useAuthStatus() {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ['auth', 'status'],
-    queryFn: () =>
-      apiFetch<{
+    queryFn: async () => {
+      const res = await apiFetch<{
         needsSetup: boolean;
         authenticated: boolean;
         user: AuthUser | null;
         pinState: PinState;
-      }>('/api/auth/status'),
-    staleTime: 60_000,
+        branding?: PublicBranding;
+        settings?: Settings;
+      }>('/api/auth/status');
+      if (res.settings) {
+        qc.setQueryData(['settings'], { settings: res.settings });
+      }
+      return res;
+    },
+    staleTime: 15 * 60_000,
     retry: false,
   });
 }
@@ -246,7 +261,7 @@ export function useSettings() {
   return useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch<{ settings: Settings }>('/api/settings'),
-    staleTime: 60_000,
+    staleTime: 30 * 60_000,
   });
 }
 
@@ -258,14 +273,27 @@ export function useUpdateSettingsMutation() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['settings'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['backups'] });
+    },
   });
 }
 
 export function useUploadLogoMutation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (file: File) => apiUploadBinary('/api/settings/logo', file, file.type || 'image/png'),
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      fd.append('logo', file, file.name || 'logo.png');
+      try {
+        const qrBlob = await createMinimizedQrLogo(file, 64);
+        fd.append('qrLogo', qrBlob, 'logo-qr.png');
+      } catch {
+        // Fallback: upload main logo only if canvas resize fails
+      }
+      return apiUploadForm('/api/settings/logo', fd, 'PUT');
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['settings'] }),
   });
 }
@@ -275,6 +303,7 @@ export function useDashboard() {
     queryKey: ['dashboard'],
     queryFn: () =>
       apiFetch<{
+        restricted?: boolean;
         fyLabel: string;
         revenue: {
           thisMonthPaise: number;
@@ -287,13 +316,13 @@ export function useDashboard() {
         expenses: {
           thisMonth: ExpenseSummary;
           fy: ExpenseSummary;
-        };
+        } | null;
         profit: {
           thisMonthOperatingPaise: number;
           fyOperatingPaise: number;
           thisMonthNetCashPaise: number;
           fyNetCashPaise: number;
-        };
+        } | null;
         outstanding: { totalPaise: number; count: number };
         counts: { invoices: number; openQuotes: number; clients: number; products: number };
         unpaidInvoices: Invoice[];
@@ -303,13 +332,23 @@ export function useDashboard() {
   });
 }
 
-export function useClients(q = '', limit = 100) {
+export function useClients(q = '', limit = 100, enabled = true) {
   return useQuery({
     queryKey: ['clients', q, limit],
+    enabled,
     queryFn: () =>
       apiFetch<{ clients: Client[]; total: number }>(
         `/api/clients?q=${encodeURIComponent(q)}&limit=${limit}`
       ),
+  });
+}
+
+export function useClientsLite() {
+  return useQuery({
+    queryKey: ['clients', 'lite'],
+    staleTime: 10 * 60_000,
+    queryFn: () =>
+      apiFetch<{ clients: Client[]; total: number }>('/api/clients?lite=1&limit=500'),
   });
 }
 
@@ -374,6 +413,7 @@ export function useDeleteClientMutation() {
 export function useProducts(q = '', tag = '') {
   return useQuery({
     queryKey: ['products', q, tag],
+    staleTime: 15 * 60_000,
     queryFn: () =>
       apiFetch<{ products: Product[]; tags: string[] }>(
         `/api/products?q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}`
@@ -413,7 +453,10 @@ export function useDeleteProductMutation() {
   });
 }
 
-export function useInvoices(params: { q?: string; status?: string; limit?: number; offset?: number }) {
+export function useInvoices(
+  params: { q?: string; status?: string; limit?: number; offset?: number },
+  enabled = true
+) {
   const sp = new URLSearchParams();
   if (params.q) sp.set('q', params.q);
   if (params.status) sp.set('status', params.status);
@@ -421,6 +464,7 @@ export function useInvoices(params: { q?: string; status?: string; limit?: numbe
   sp.set('offset', String(params.offset ?? 0));
   return useQuery({
     queryKey: ['invoices', sp.toString()],
+    enabled,
     queryFn: () => apiFetch<{ invoices: Invoice[]; total: number }>(`/api/invoices?${sp.toString()}`),
   });
 }
@@ -454,6 +498,7 @@ export function useCreateInvoiceMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
       qc.invalidateQueries({ queryKey: ['settings'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
     },
@@ -471,6 +516,7 @@ export function useUpdateInvoiceMutation(id: string) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
     },
   });
@@ -483,6 +529,7 @@ export function useDeleteInvoiceMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
     },
   });
@@ -509,6 +556,7 @@ export function useRecordPaymentMutation(invoiceId: string) {
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['payments'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
       qc.invalidateQueries({ queryKey: ['settings'] });
     },
@@ -636,6 +684,7 @@ export function useDeletePaymentMutation() {
       qc.invalidateQueries({ queryKey: ['payments'] });
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
       qc.invalidateQueries({ queryKey: ['clients'] });
     },
   });
@@ -650,10 +699,14 @@ export function useUploadPdfMutation() {
         payload.blob,
         'application/pdf'
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['invoices'] });
-      qc.invalidateQueries({ queryKey: ['quotes'] });
-      qc.invalidateQueries({ queryKey: ['payments'] });
+    onSuccess: (_data, payload) => {
+      if (payload.endpoint.includes('/api/invoices/')) {
+        qc.invalidateQueries({ queryKey: ['invoices'] });
+      } else if (payload.endpoint.includes('/api/quotes/')) {
+        qc.invalidateQueries({ queryKey: ['quotes'] });
+      } else if (payload.endpoint.includes('/api/payments/')) {
+        qc.invalidateQueries({ queryKey: ['payments'] });
+      }
       qc.invalidateQueries({ queryKey: ['dashboard'] });
     },
   });
@@ -691,10 +744,62 @@ export function useExpenseMeta() {
   return useQuery({
     queryKey: ['expenses', 'meta'],
     queryFn: () =>
-      apiFetch<{ vendors: string[]; categories: { category: string; expense_type: string }[] }>(
-        '/api/expenses/meta'
+      apiFetch<{
+        vendors: string[];
+        categories: { category: string; expense_type: string }[];
+        ingredients: IngredientSuggestion[];
+      }>('/api/expenses/meta'),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useIngredientTrends(q = '', enabled = true) {
+  return useQuery({
+    queryKey: ['expenses', 'ingredient-trends', q],
+    enabled,
+    staleTime: 5 * 60_000,
+    queryFn: () =>
+      apiFetch<{ trends: IngredientTrend[] }>(
+        `/api/expenses/ingredient-trends?q=${encodeURIComponent(q)}`
       ),
-    staleTime: 60_000,
+  });
+}
+
+export function useRecurringExpenses() {
+  return useQuery({
+    queryKey: ['expenses', 'recurring'],
+    staleTime: 10 * 60_000,
+    queryFn: () =>
+      apiFetch<{ month: string; recurring: RecurringExpense[] }>('/api/expenses/recurring'),
+  });
+}
+
+export function useCreateRecurringExpenseMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      title: string;
+      expense_type: Expense['expense_type'];
+      category: string;
+      vendor_name?: string | null;
+      default_amount_paise: number;
+      payment_mode: Expense['payment_mode'];
+      day_of_month: number;
+      notes?: string | null;
+    }) =>
+      apiFetch('/api/expenses/recurring', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['expenses'] }),
+  });
+}
+
+export function useDeleteRecurringExpenseMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/expenses/recurring/${id}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['expenses'] }),
   });
 }
 
@@ -711,6 +816,7 @@ export function useCreateExpenseMutation() {
       payment_mode: Expense['payment_mode'];
       reference?: string | null;
       invoice_id?: string | null;
+      recurring_id?: string | null;
       quantity?: number | null;
       unit?: string | null;
       notes?: string | null;
@@ -719,10 +825,56 @@ export function useCreateExpenseMutation() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (_data, payload) => {
       qc.invalidateQueries({ queryKey: ['expenses'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+      if (payload.invoice_id) {
+        qc.invalidateQueries({ queryKey: ['invoices'] });
+      }
+    },
+  });
+}
+
+export function useAuditLogs(params: { entityType?: string; q?: string }, enabled = true) {
+  const sp = new URLSearchParams();
+  if (params.entityType && params.entityType !== 'all') sp.set('entityType', params.entityType);
+  if (params.q) sp.set('q', params.q);
+  return useQuery({
+    queryKey: ['audit', sp.toString()],
+    enabled,
+    queryFn: () => apiFetch<{ logs: AuditLogEntry[] }>(`/api/audit?${sp.toString()}`),
+  });
+}
+
+export function useBackups(enabled = true) {
+  return useQuery({
+    queryKey: ['backups'],
+    enabled,
+    queryFn: () =>
+      apiFetch<{
+        backups: BackupEntry[];
+        meta?: {
+          backup_retention_count: number;
+          last_backup_at: string | null;
+          last_backup_checked_at: string | null;
+        };
+      }>('/api/backups'),
+  });
+}
+
+export function useRunBackupMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload?: { force?: boolean; trigger?: 'manual' | 'scheduled' }) =>
+      apiFetch<{ backup: any }>('/api/backups/run', {
+        method: 'POST',
+        body: payload ? JSON.stringify(payload) : undefined,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['backups'] });
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
 }
@@ -739,10 +891,13 @@ export function useUpdateExpenseMutation() {
         method: 'PATCH',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: (_data, payload) => {
       qc.invalidateQueries({ queryKey: ['expenses'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+      if (payload.invoice_id) {
+        qc.invalidateQueries({ queryKey: ['invoices'] });
+      }
     },
   });
 }
@@ -754,7 +909,8 @@ export function useDeleteExpenseMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['expenses'] });
       qc.invalidateQueries({ queryKey: ['dashboard'] });
-      qc.invalidateQueries({ queryKey: ['invoices'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+      qc.invalidateQueries({ queryKey: ['invoices', 'detail'] });
     },
   });
 }

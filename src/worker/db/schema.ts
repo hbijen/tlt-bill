@@ -2,26 +2,31 @@ import { sqliteTable, text, integer, real, index } from 'drizzle-orm/sqlite-core
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
-  business_name: text('business_name').notNull().default('TWINKLE LITTLE TART'),
-  address1: text('address1').notNull().default('Lalambung Takhellambam Leikai'),
+  business_name: text('business_name').notNull().default('My Business'),
+  app_name: text('app_name').notNull().default('Billing'),
+  tagline: text('tagline').default('GST Billing & Expenses'),
+  address1: text('address1').notNull().default(''),
   address2: text('address2').default(''),
-  city: text('city').notNull().default('Imphal'),
-  state: text('state').notNull().default('Manipur'),
-  state_code: text('state_code').notNull().default('14'),
-  postal_code: text('postal_code').notNull().default('795001'),
+  city: text('city').notNull().default(''),
+  state: text('state').notNull().default(''),
+  state_code: text('state_code').notNull().default(''),
+  postal_code: text('postal_code').notNull().default(''),
   country: text('country').notNull().default('India'),
-  phone: text('phone').notNull().default('+918974824127'),
+  phone: text('phone').notNull().default(''),
   email: text('email').default(''),
   website: text('website').default(''),
-  gstin: text('gstin').notNull().default('14AMIPK7007K1Z1'),
+  gstin: text('gstin').notNull().default(''),
   gst_regime: text('gst_regime').notNull().default('composition'),
   composition_declaration: text('composition_declaration')
     .notNull()
     .default('Composition Taxable Person, not eligible to collect tax on supplies.'),
   logo_r2_key: text('logo_r2_key'),
+  qr_logo_r2_key: text('qr_logo_r2_key'),
+  upi_id: text('upi_id').default(''),
+  upi_include_amount: integer('upi_include_amount').notNull().default(1),
   invoice_number_pattern: text('invoice_number_pattern')
     .notNull()
-    .default('TLT{$year}{$counter}{$date:d}'),
+    .default('INV{$year}{$counter}{$date:d}'),
   invoice_number_counter: integer('invoice_number_counter').notNull().default(1),
   quote_number_pattern: text('quote_number_pattern').notNull().default('{$counter:2}'),
   quote_number_counter: integer('quote_number_counter').notNull().default(1),
@@ -30,16 +35,17 @@ export const settings = sqliteTable('settings', {
   client_number_pattern: text('client_number_pattern').notNull().default('{$counter:4}'),
   client_number_counter: integer('client_number_counter').notNull().default(1),
   default_invoice_terms: text('default_invoice_terms').default(''),
-  default_invoice_footer: text('default_invoice_footer').default(
-    'Thank you for ordering from Twinkle Little Tart!'
-  ),
+  default_invoice_footer: text('default_invoice_footer').default('Thank you for your business!'),
   default_quote_terms: text('default_quote_terms').default(''),
-  default_quote_footer: text('default_quote_footer').default(
-    'Thank you for considering Twinkle Little Tart!'
-  ),
-  default_receipt_footer: text('default_receipt_footer').default(
-    'Payment received with thanks — Twinkle Little Tart.'
-  ),
+  default_quote_footer: text('default_quote_footer').default('Thank you for considering us!'),
+  default_receipt_footer: text('default_receipt_footer').default('Payment received with thanks.'),
+  backup_retention_count: integer('backup_retention_count').notNull().default(5),
+  last_backup_hash: text('last_backup_hash'),
+  last_backup_at: text('last_backup_at'),
+  last_backup_checked_at: text('last_backup_checked_at'),
+  data_version: integer('data_version').notNull().default(1),
+  last_backup_version: integer('last_backup_version').notNull().default(0),
+  audit_retention_months: integer('audit_retention_months').notNull().default(6),
   updated_at: text('updated_at').notNull(),
 });
 
@@ -102,6 +108,7 @@ export const clients = sqliteTable(
     private_notes: text('private_notes'),
     balance_paise: integer('balance_paise').notNull().default(0),
     paid_to_date_paise: integer('paid_to_date_paise').notNull().default(0),
+    invoice_count: integer('invoice_count').notNull().default(0),
     deleted_at: text('deleted_at'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
@@ -238,6 +245,8 @@ export const invoices = sqliteTable(
     share_token: text('share_token').notNull().unique(),
     pdf_r2_key: text('pdf_r2_key'),
     pdf_generated_at: text('pdf_generated_at'),
+    created_by_id: text('created_by_id'),
+    created_by_label: text('created_by_label'),
     deleted_at: text('deleted_at'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
@@ -290,6 +299,8 @@ export const payments = sqliteTable(
     share_token: text('share_token').notNull().unique(),
     receipt_r2_key: text('receipt_r2_key'),
     receipt_generated_at: text('receipt_generated_at'),
+    created_by_id: text('created_by_id'),
+    created_by_label: text('created_by_label'),
     deleted_at: text('deleted_at'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
@@ -362,6 +373,9 @@ export const expenses = sqliteTable(
     notes: text('notes'),
     receipt_r2_key: text('receipt_r2_key'),
     receipt_content_type: text('receipt_content_type'),
+    recurring_id: text('recurring_id'),
+    created_by_id: text('created_by_id'),
+    created_by_label: text('created_by_label'),
     deleted_at: text('deleted_at'),
     created_at: text('created_at').notNull(),
     updated_at: text('updated_at').notNull(),
@@ -371,5 +385,47 @@ export const expenses = sqliteTable(
     typeIdx: index('idx_expenses_type').on(table.expense_type),
     invoiceIdx: index('idx_expenses_invoice').on(table.invoice_id),
     vendorIdx: index('idx_expenses_vendor').on(table.vendor_name),
+    recurringIdx: index('idx_expenses_recurring').on(table.recurring_id, table.expense_date),
   })
 );
+
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    actor_user_id: text('actor_user_id'),
+    actor_label: text('actor_label').notNull(),
+    actor_role: text('actor_role').notNull(),
+    action: text('action').notNull(),
+    entity_type: text('entity_type').notNull(),
+    entity_id: text('entity_id'),
+    summary: text('summary').notNull(),
+    created_at: text('created_at').notNull(),
+  },
+  (table) => ({
+    createdIdx: index('idx_audit_logs_created').on(table.created_at),
+    entityIdx: index('idx_audit_logs_entity').on(table.entity_type, table.entity_id),
+  })
+);
+
+export const loginRateLimits = sqliteTable('login_rate_limits', {
+  key: text('key').primaryKey(),
+  attempts: integer('attempts').notNull().default(0),
+  window_start: text('window_start').notNull(),
+  locked_until: text('locked_until'),
+});
+
+export const recurringExpenses = sqliteTable('recurring_expenses', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  expense_type: text('expense_type').notNull().default('operating'),
+  category: text('category').notNull(),
+  vendor_name: text('vendor_name'),
+  default_amount_paise: integer('default_amount_paise').notNull(),
+  payment_mode: text('payment_mode').notNull().default('upi'),
+  day_of_month: integer('day_of_month').notNull().default(1),
+  notes: text('notes'),
+  is_active: integer('is_active').notNull().default(1),
+  created_at: text('created_at').notNull(),
+  updated_at: text('updated_at').notNull(),
+});

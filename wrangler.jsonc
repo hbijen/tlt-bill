@@ -28,5 +28,10 @@
 			"binding": "STORAGE",
 			"bucket_name": "tlt-billing-assets"
 		}
-	]
+	],
+	"triggers": {
+		"crons": [
+			"30 16 * * *"
+		]
+	}
 }

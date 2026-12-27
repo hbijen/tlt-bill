@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tlt-billing-static-v2';
+const CACHE_NAME = 'tlt-billing-static-v4';
 const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/apple-touch-icon.png',
@@ -34,11 +34,13 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept API calls, R2 PDFs, or Vite dev internals
   const p = url.pathname;
+  const isVersionedLogo = p === '/p/logo' && url.searchParams.has('v');
+
+  // Never intercept API calls, unversioned /p/ routes, or Vite dev internals
   if (
     p.startsWith('/api/') ||
-    p.startsWith('/p/') ||
+    (p.startsWith('/p/') && !isVersionedLogo) ||
     p.startsWith('/@') ||
     p.startsWith('/src/') ||
     p.startsWith('/node_modules/')
@@ -62,24 +64,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (never cache manifest so name/icon updates apply immediately)
+  // Cache-first for static assets & versioned logo (zero background refetch requests)
   if (
+    isVersionedLogo ||
     p.startsWith('/icons/') ||
     p.startsWith('/assets/') ||
-    p === '/logo.png'
+    p === '/logo.png' ||
+    p === '/logo-qr.png'
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {
-        const fetched = fetch(request)
-          .then((res) => {
-            if (res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || fetched;
+        if (cached) return cached;
+        return fetch(request).then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return res;
+        });
       })
     );
   }

@@ -29,8 +29,10 @@ import { StatusBadge } from '../components/StatusBadge';
 import { ShareDocumentBar } from '../components/ShareDocumentBar';
 import { MarkPaidModal } from '../components/MarkPaidModal';
 import { ExpenseModal } from '../components/ExpenseModal';
+import type { AuthUser } from '../lib/types';
 
-export function InvoiceDetailPage() {
+export function InvoiceDetailPage({ user }: { user: AuthUser }) {
+  const canDelete = user.role === 'superadmin' || user.role === 'admin';
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data, isLoading, error } = useInvoice(id);
@@ -88,6 +90,7 @@ export function InvoiceDetailPage() {
             </div>
             <p className="text-xs text-[#7C6A5C] mt-0.5">
               Issued {formatDateIN(invoice.issue_date)}
+              {invoice.created_by_label ? ` · by ${invoice.created_by_label}` : ''}
               {invoice.event_name ? ` · ${invoice.event_name}` : ''}
               {quote ? (
                 <>
@@ -117,13 +120,15 @@ export function InvoiceDetailPage() {
           >
             <Edit3 className="w-4 h-4" /> Edit
           </Link>
-          <button
-            onClick={handleDelete}
-            disabled={deleteInvoice.isPending}
-            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 px-3 py-2.5 text-sm font-medium cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+          {canDelete && (
+            <button
+              onClick={handleDelete}
+              disabled={deleteInvoice.isPending}
+              className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 px-3 py-2.5 text-sm font-medium cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -140,8 +145,8 @@ export function InvoiceDetailPage() {
         filename={`${invoice.number}.pdf`}
         messageText={
           invoice.balance_paise > 0
-            ? `Hi ${client.name}, here is your bill ${invoice.number} from Twinkle Little Tart for ${formatINRPlain(invoice.total_paise)} (Balance due: ${formatINRPlain(invoice.balance_paise)}).`
-            : `Hi ${client.name}, here is your bill ${invoice.number} from Twinkle Little Tart for ${formatINRPlain(invoice.total_paise)} (Paid in full). Thank you!`
+            ? `Hi ${client.name}, here is your bill ${invoice.number} from ${settingsData?.settings?.business_name || 'us'} for ${formatINRPlain(invoice.total_paise)} (Balance due: ${formatINRPlain(invoice.balance_paise)}).`
+            : `Hi ${client.name}, here is your bill ${invoice.number} from ${settingsData?.settings?.business_name || 'us'} for ${formatINRPlain(invoice.total_paise)} (Paid in full). Thank you!`
         }
         onEnsurePdf={async () => {
           if (!settingsData?.settings) throw new Error('Settings not loaded');
@@ -399,14 +404,16 @@ export function InvoiceDetailPage() {
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
-                  <button
-                    onClick={() => {
-                      if (confirm(`Delete expense "${exp.title}"?`)) deleteExpense.mutate(exp.id);
-                    }}
-                    className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => {
+                        if (confirm(`Delete expense "${exp.title}"?`)) deleteExpense.mutate(exp.id);
+                      }}
+                      className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

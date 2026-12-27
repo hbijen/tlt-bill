@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 import { recomputeClientBalance, recomputeInvoiceBalances } from '../lib/balances';
 import { todayISO } from '../../shared/format';
 
@@ -31,9 +32,10 @@ payments.get('/', async (c) => {
   }
   const where = conditions.join(' AND ');
 
-  const [rows, totalRow] = await Promise.all([
+  const [rows, totalRes] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT p.*,
+      `SELECT p.id, p.client_id, p.number, p.amount_paise, p.payment_date, p.mode, p.reference,
+              p.share_token, p.receipt_r2_key,
               c.name AS client_name,
               c.phone AS client_phone,
               (SELECT GROUP_CONCAT(i.number, ', ')
@@ -45,34 +47,30 @@ payments.get('/', async (c) => {
        WHERE ${where}
        ORDER BY p.payment_date DESC, p.created_at DESC
        LIMIT ? OFFSET ?`
-    )
-      .bind(...params, limit, offset)
-      .all(),
+    ).bind(...params, limit, offset),
     c.env.DB.prepare(
       `SELECT COUNT(*) AS cnt FROM payments p JOIN clients c ON c.id = p.client_id WHERE ${where}`
-    )
-      .bind(...params)
-      .first<{ cnt: number }>(),
+    ).bind(...params),
   ]);
 
+  const totalRow = totalRes?.results?.[0] as { cnt: number } | undefined;
   return c.json({
-    payments: rows.results ?? [],
+    payments: rows?.results ?? [],
     total: Number(totalRow?.cnt ?? 0),
   });
 });
 
 payments.get('/:id', async (c) => {
   const id = c.req.param('id');
-  const payment = await c.env.DB.prepare(`SELECT * FROM payments WHERE id = ?`).bind(id).first<any>();
+  const payment = await c.env.DB.prepare(
+    `SELECT * FROM payments WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<any>();
   if (!payment) return c.json({ error: 'Payment not found' }, 404);
 
-  const [client, contacts, allocations] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(payment.client_id).first(),
-    c.env.DB.prepare(
-      `SELECT * FROM client_contacts WHERE client_id = ? ORDER BY is_primary DESC, created_at ASC`
-    )
-      .bind(payment.client_id)
-      .all(),
+  const [clientRes, allocationsRes] = await c.env.DB.batch([
+    c.env.DB.prepare(`SELECT * FROM clients WHERE id = ?`).bind(payment.client_id),
     c.env.DB.prepare(
       `SELECT pa.id, pa.amount_paise AS allocated_paise,
               i.id AS invoice_id, i.number AS invoice_number, i.issue_date, i.total_paise,
@@ -80,23 +78,21 @@ payments.get('/:id', async (c) => {
        FROM payment_allocations pa
        JOIN invoices i ON i.id = pa.invoice_id
        WHERE pa.payment_id = ? AND pa.deleted_at IS NULL`
-    )
-      .bind(id)
-      .all(),
+    ).bind(id),
   ]);
 
   return c.json({
     payment,
-    client,
-    contacts: contacts.results ?? [],
-    allocations: allocations.results ?? [],
+    client: clientRes?.results?.[0] ?? null,
+    contacts: [],
+    allocations: allocationsRes?.results ?? [],
   });
 });
 
 payments.put('/:id/receipt-pdf', async (c) => {
   const id = c.req.param('id');
   const pay = await c.env.DB.prepare(
-    `SELECT id, number, payment_date, share_token FROM payments WHERE id = ?`
+    `SELECT id, number, payment_date, share_token FROM payments WHERE id = ? AND deleted_at IS NULL`
   )
     .bind(id)
     .first<{ id: string; number: string; payment_date: string; share_token: string }>();
@@ -132,11 +128,13 @@ payments.put('/:id/receipt-pdf', async (c) => {
   });
 });
 
-payments.delete('/:id', async (c) => {
+payments.delete('/:id', requireAdminOrSuperadmin, async (c) => {
   const id = c.req.param('id');
-  const pay = await c.env.DB.prepare(`SELECT id, client_id FROM payments WHERE id = ?`)
+  const pay = await c.env.DB.prepare(
+    `SELECT id, client_id, number FROM payments WHERE id = ? AND deleted_at IS NULL`
+  )
     .bind(id)
-    .first<{ id: string; client_id: string }>();
+    .first<{ id: string; client_id: string; number: string }>();
   if (!pay) return c.json({ error: 'Payment not found' }, 404);
 
   const allocs = await c.env.DB.prepare(
@@ -160,6 +158,12 @@ payments.delete('/:id', async (c) => {
     await recomputeInvoiceBalances(c.env.DB, invoiceIds);
   }
   await recomputeClientBalance(c.env.DB, pay.client_id);
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'payment.delete',
+    entityType: 'payment',
+    entityId: id,
+    summary: `Voided receipt RCP-${pay.number}`,
+  });
 
   return c.json({ ok: true });
 });

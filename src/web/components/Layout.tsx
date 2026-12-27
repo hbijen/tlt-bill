@@ -17,7 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useLockPinMutation, useLogoutMutation } from '../hooks/useApi';
+import { useLockPinMutation, useLogoutMutation, useSettings } from '../hooks/useApi';
 import { PwaInstallCard } from './PwaInstallCard';
 import type { AuthUser } from '../lib/types';
 
@@ -43,7 +43,15 @@ export function Layout({ user }: { user: AuthUser }) {
   const location = useLocation();
   const logout = useLogoutMutation();
   const lockPin = useLockPinMutation();
+  const { data: settingsData } = useSettings();
+  const businessName = settingsData?.settings?.business_name || 'Billing';
+  const tagline = settingsData?.settings?.tagline || 'GST Billing & Expenses';
+  const logoSrc = settingsData?.settings?.logo_r2_key
+    ? `/p/logo?v=${encodeURIComponent(settingsData.settings.logo_r2_key)}`
+    : '/logo.png';
 
+  const isStaff = user.role === 'staff';
+  const visibleMainNav = isStaff ? MAIN_NAV.filter((i) => i.to !== '/reports') : MAIN_NAV;
   const isOnMoreRoute = MORE_PATHS.some(
     (p) => location.pathname === p || location.pathname.startsWith(p + '/')
   );
@@ -70,8 +78,8 @@ export function Layout({ user }: { user: AuthUser }) {
       <aside className="hidden md:flex md:flex-col md:w-60 md:fixed md:inset-y-0 bg-[#3B2314] text-[#FAF7F2] border-r border-[#2A1A10]">
         <div className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
           <img
-            src="/p/logo"
-            alt="TLT"
+            src={logoSrc}
+            alt={businessName}
             className="w-10 h-10 rounded-xl object-cover bg-white/95 p-0.5"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = '/logo.png';
@@ -79,9 +87,9 @@ export function Layout({ user }: { user: AuthUser }) {
           />
           <div className="min-w-0">
             <p className="font-display text-sm font-semibold leading-tight truncate">
-              Twinkle Little Tart
+              {businessName}
             </p>
-            <p className="text-[11px] text-[#E6D5C3] truncate">GST Composition Billing</p>
+            <p className="text-[11px] text-[#E6D5C3] truncate">{tagline}</p>
           </div>
         </div>
 
@@ -95,7 +103,7 @@ export function Layout({ user }: { user: AuthUser }) {
         </div>
 
         <nav className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto">
-          {MAIN_NAV.map(({ to, label, icon: Icon, end }) => (
+          {visibleMainNav.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
@@ -183,17 +191,17 @@ export function Layout({ user }: { user: AuthUser }) {
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 py-3 bg-[#3B2314] text-white shadow-sm">
+      <header className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-[#3B2314] text-white shadow-sm">
         <div className="flex items-center gap-2.5">
           <img
-            src="/p/logo"
-            alt="TLT"
+            src={logoSrc}
+            alt={businessName}
             className="w-8 h-8 rounded-lg object-cover bg-white p-0.5"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = '/logo.png';
             }}
           />
-          <span className="font-display text-base font-semibold">Twinkle Little Tart</span>
+          <span className="font-display text-base font-semibold truncate">{businessName}</span>
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -232,7 +240,7 @@ export function Layout({ user }: { user: AuthUser }) {
       {/* Mobile More Menu Sheet */}
       {mobileMoreOpen && (
         <div
-          className="md:hidden fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] flex items-end"
+          className="md:hidden fixed inset-0 z-30 bg-black/40 backdrop-blur-[1px] flex items-end"
           onClick={() => setMobileMoreOpen(false)}
         >
           <div
@@ -274,8 +282,12 @@ export function Layout({ user }: { user: AuthUser }) {
       )}
 
       {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 bg-white border-t border-[#E6DDD0] grid grid-cols-5 px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.04)]">
-        {MAIN_NAV.map(({ to, label, icon: Icon, end }) => (
+      <nav
+        className={`md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E6DDD0] grid ${
+          isStaff ? 'grid-cols-4' : 'grid-cols-5'
+        } px-1 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.04)]`}
+      >
+        {visibleMainNav.map(({ to, label, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}

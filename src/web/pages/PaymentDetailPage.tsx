@@ -10,8 +10,10 @@ import {
 import { useDeletePaymentMutation, usePayment, useSettings } from '../hooks/useApi';
 import { renderAndUploadReceiptPdf } from '../pdf/pdfService';
 import { ShareDocumentBar } from '../components/ShareDocumentBar';
+import type { AuthUser } from '../lib/types';
 
-export function PaymentDetailPage() {
+export function PaymentDetailPage({ user }: { user: AuthUser }) {
+  const canDelete = user.role === 'superadmin' || user.role === 'admin';
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { data, isLoading } = usePayment(id);
@@ -51,16 +53,19 @@ export function PaymentDetailPage() {
             </h1>
             <p className="text-xs text-[#7C6A5C]">
               {formatDateIN(payment.payment_date)} · {PAYMENT_MODE_LABELS[payment.mode] ?? payment.mode}
+              {payment.created_by_label ? ` · by ${payment.created_by_label}` : ''}
             </p>
           </div>
         </div>
-        <button
-          onClick={handleDelete}
-          className="rounded-xl border border-rose-200 bg-white p-2.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
-          title="Void receipt"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
+        {canDelete && (
+          <button
+            onClick={handleDelete}
+            className="rounded-xl border border-rose-200 bg-white p-2.5 text-rose-600 hover:bg-rose-50 cursor-pointer"
+            title="Void receipt"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       <ShareDocumentBar
@@ -73,7 +78,7 @@ export function PaymentDetailPage() {
         hasPdfInR2={Boolean(payment.receipt_r2_key)}
         pdfGeneratedAt={payment.receipt_generated_at}
         filename={`RCP-${payment.number}.pdf`}
-        messageText={`Hi ${client.name}, thank you for your payment of ${formatINRPlain(payment.amount_paise)}${invNums ? ` towards ${invNums}` : ''}. Here is your receipt (RCP-${payment.number}) from Twinkle Little Tart.`}
+        messageText={`Hi ${client.name}, thank you for your payment of ${formatINRPlain(payment.amount_paise)}${invNums ? ` towards ${invNums}` : ''}. Here is your receipt (RCP-${payment.number}) from ${settingsData?.settings?.business_name || 'us'}.`}
         onEnsurePdf={async () => {
           if (!settingsData?.settings) throw new Error('Settings not loaded');
           const res = await renderAndUploadReceiptPdf({

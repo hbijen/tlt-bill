@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -53,6 +53,7 @@ export function ShareDocumentBar({
   const [version, setVersion] = useState<number>(() =>
     pdfGeneratedAt ? Date.parse(pdfGeneratedAt) || Date.now() : Date.now()
   );
+  const cachedBlobRef = useRef<{ version: number; blob: Blob } | null>(null);
   const updateClient = useUpdateClientMutation(clientId);
 
   useEffect(() => {
@@ -78,20 +79,35 @@ export function ShareDocumentBar({
     if (!readyInR2) {
       const res = await onEnsurePdf();
       setReadyInR2(true);
-      setVersion(Date.now());
-      if (res.blob) return res.blob;
+      const nextVersion = Date.now();
+      setVersion(nextVersion);
+      if (res.blob) {
+        cachedBlobRef.current = { version: nextVersion, blob: res.blob };
+        return res.blob;
+      }
     }
-    const r = await fetch(`${publicPath}?v=${Date.now()}`, { cache: 'no-store' });
+    if (cachedBlobRef.current && cachedBlobRef.current.version === version) {
+      return cachedBlobRef.current.blob;
+    }
+    const r = await fetch(`${publicPath}?v=${version}`);
     if (!r.ok) {
       const res = await onEnsurePdf();
       setReadyInR2(true);
-      setVersion(Date.now());
-      if (res.blob) return res.blob;
-      const retry = await fetch(`${publicPath}?v=${Date.now()}`, { cache: 'no-store' });
+      const nextVersion = Date.now();
+      setVersion(nextVersion);
+      if (res.blob) {
+        cachedBlobRef.current = { version: nextVersion, blob: res.blob };
+        return res.blob;
+      }
+      const retry = await fetch(`${publicPath}?v=${nextVersion}`);
       if (!retry.ok) throw new Error('Could not load PDF from storage');
-      return retry.blob();
+      const blob = await retry.blob();
+      cachedBlobRef.current = { version: nextVersion, blob };
+      return blob;
     }
-    return r.blob();
+    const blob = await r.blob();
+    cachedBlobRef.current = { version, blob };
+    return blob;
   }
 
   async function handleWhatsApp() {
@@ -175,9 +191,15 @@ export function ShareDocumentBar({
     setRefreshed(false);
     setBusyAction('regen');
     try {
-      await onEnsurePdf();
+      const res = await onEnsurePdf();
       setReadyInR2(true);
-      setVersion(Date.now());
+      const nextVersion = Date.now();
+      setVersion(nextVersion);
+      if (res.blob) {
+        cachedBlobRef.current = { version: nextVersion, blob: res.blob };
+      } else {
+        cachedBlobRef.current = null;
+      }
       setRefreshed(true);
       setTimeout(() => setRefreshed(false), 2500);
     } catch (e: any) {

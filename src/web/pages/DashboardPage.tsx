@@ -13,36 +13,20 @@ import {
   Zap,
 } from 'lucide-react';
 import { formatDateIN, formatINR, PAYMENT_MODE_LABELS } from '../../shared/format';
-import { useDashboard, useInvoice } from '../hooks/useApi';
+import { useDashboard, useSettings } from '../hooks/useApi';
 import { StatusBadge } from '../components/StatusBadge';
 import { MarkPaidModal } from '../components/MarkPaidModal';
 import { ExpenseModal } from '../components/ExpenseModal';
+import type { AuthUser, Client, Invoice } from '../lib/types';
 
-function QuickMarkPaidWrapper({
-  invoiceId,
-  onClose,
-}: {
-  invoiceId: string;
-  onClose: () => void;
-}) {
-  const { data, isLoading } = useInvoice(invoiceId);
-  if (isLoading || !data) {
-    return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-        <div className="rounded-2xl bg-white p-6 flex items-center gap-3 text-sm">
-          <Loader2 className="w-5 h-5 animate-spin text-[#C65D3B]" /> Loading invoice...
-        </div>
-      </div>
-    );
-  }
-  return <MarkPaidModal invoice={data.invoice} client={data.client} onClose={onClose} />;
-}
-
-export function DashboardPage() {
+export function DashboardPage({ user }: { user: AuthUser }) {
   const navigate = useNavigate();
   const { data, isLoading, error } = useDashboard();
-  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
+  const { data: settingsData } = useSettings();
+  const businessName = settingsData?.settings?.business_name || 'Billing';
+  const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const isRestricted = Boolean(data?.restricted || user.role === 'staff');
 
   if (isLoading) {
     return (
@@ -69,7 +53,7 @@ export function DashboardPage() {
             Dashboard
           </h1>
           <p className="text-sm text-[#7C6A5C] mt-0.5">
-            Twinkle Little Tart · {data.counts.invoices.toLocaleString('en-IN')} bills ·{' '}
+            {businessName} · {data.counts.invoices.toLocaleString('en-IN')} bills ·{' '}
             {data.counts.clients.toLocaleString('en-IN')} clients
           </p>
         </div>
@@ -102,49 +86,73 @@ export function DashboardPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
-            Collected This Month
-          </p>
-          <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
-            {formatINR(data.revenue.thisMonthPaise)}
-          </p>
-          <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.thisMonthCount} payments</p>
+      {isRestricted ? (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" /> Unpaid Balance
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
+              {formatINR(data.outstanding.totalPaise)}
+            </p>
+            <p className="text-xs text-amber-800 mt-1">{data.outstanding.count} pending bills</p>
+          </div>
+          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+              Active Orders
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
+              {data.counts.invoices.toLocaleString('en-IN')}
+            </p>
+            <p className="text-xs text-[#7C6A5C] mt-1">{data.counts.openQuotes} open quotes</p>
+          </div>
         </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+              Collected This Month
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
+              {formatINR(data.revenue.thisMonthPaise)}
+            </p>
+            <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.thisMonthCount} payments</p>
+          </div>
 
-        <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
-            {data.fyLabel} Revenue
-          </p>
-          <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
-            {formatINR(data.revenue.fyPaise)}
-          </p>
-          <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.fyCount} payments</p>
-        </div>
+          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+              {data.fyLabel} Revenue
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
+              {formatINR(data.revenue.fyPaise)}
+            </p>
+            <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.fyCount} payments</p>
+          </div>
 
-        <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
-            <AlertCircle className="w-3.5 h-3.5" /> Unpaid Balance
-          </p>
-          <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
-            {formatINR(data.outstanding.totalPaise)}
-          </p>
-          <p className="text-xs text-amber-800 mt-1">{data.outstanding.count} pending bills</p>
-        </div>
+          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" /> Unpaid Balance
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
+              {formatINR(data.outstanding.totalPaise)}
+            </p>
+            <p className="text-xs text-amber-800 mt-1">{data.outstanding.count} pending bills</p>
+          </div>
 
-        <div className="rounded-2xl bg-[#3B2314] text-[#FAF7F2] p-4">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E6D5C3] flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5" /> All-Time Collected
-          </p>
-          <p className="font-display text-xl sm:text-2xl font-semibold mt-1 tabular-nums">
-            {formatINR(data.revenue.allTimePaise)}
-          </p>
-          <p className="text-xs text-[#E6D5C3] mt-1">{data.revenue.allTimeCount} receipts</p>
+          <div className="rounded-2xl bg-[#3B2314] text-[#FAF7F2] p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E6D5C3] flex items-center gap-1">
+              <TrendingUp className="w-3.5 h-3.5" /> All-Time Collected
+            </p>
+            <p className="font-display text-xl sm:text-2xl font-semibold mt-1 tabular-nums">
+              {formatINR(data.revenue.allTimePaise)}
+            </p>
+            <p className="text-xs text-[#E6D5C3] mt-1">{data.revenue.allTimeCount} receipts</p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Costs & Operating Profit */}
+      {!isRestricted && data.expenses && data.profit && (
       <section className="rounded-2xl bg-white border border-[#E6DDD0] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
@@ -228,6 +236,7 @@ export function DashboardPage() {
           ))}
         </div>
       </section>
+      )}
 
       {/* Pending Bills */}
       {data.unpaidInvoices.length > 0 && (
@@ -274,7 +283,7 @@ export function DashboardPage() {
                     </p>
                   </div>
                   <button
-                    onClick={() => setPayingInvoiceId(inv.id)}
+                    onClick={() => setPayingInvoice(inv)}
                     className="inline-flex items-center gap-1 rounded-xl bg-[#2D6A4F] hover:bg-[#22543D] text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" /> Mark Paid
@@ -354,10 +363,31 @@ export function DashboardPage() {
         </section>
       </div>
 
-      {payingInvoiceId && (
-        <QuickMarkPaidWrapper
-          invoiceId={payingInvoiceId}
-          onClose={() => setPayingInvoiceId(null)}
+      {payingInvoice && (
+        <MarkPaidModal
+          invoice={payingInvoice}
+          client={
+            {
+              id: payingInvoice.client_id,
+              legacy_id: null,
+              number: '',
+              name: payingInvoice.client_name ?? 'Client',
+              phone: payingInvoice.client_phone ?? null,
+              email: null,
+              address1: null,
+              city: null,
+              state: null,
+              postal_code: null,
+              gstin: null,
+              private_notes: null,
+              balance_paise: payingInvoice.balance_paise,
+              paid_to_date_paise: 0,
+              deleted_at: null,
+              created_at: '',
+              updated_at: '',
+            } satisfies Client
+          }
+          onClose={() => setPayingInvoice(null)}
         />
       )}
 

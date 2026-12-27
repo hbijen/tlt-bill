@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, Copy, KeyRound, Loader2, RefreshCw, ShieldAlert } from 'lucide-react';
 import { useSetupMutation } from '../hooks/useApi';
+import type { PublicBranding } from '../lib/types';
 
 function generate32CharSecret(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*';
@@ -12,7 +13,11 @@ function generate32CharSecret(): string {
     .join('');
 }
 
-export function SetupPage() {
+export function SetupPage({ branding }: { branding?: PublicBranding }) {
+  const businessName = branding?.business_name || 'Billing';
+  const logoSrc = branding?.logo_r2_key
+    ? `/p/logo?v=${encodeURIComponent(branding.logo_r2_key)}`
+    : '/logo.png';
   const navigate = useNavigate();
   const setup = useSetupMutation();
   const [label, setLabel] = useState('Owner');
@@ -58,11 +63,14 @@ export function SetupPage() {
       <div className="w-full max-w-md rounded-3xl bg-white border border-[#E6DDD0] shadow-xl shadow-[#3B2314]/5 overflow-hidden">
         <div className="bg-[#3B2314] text-[#FAF7F2] px-6 py-6 text-center">
           <img
-            src="/logo.png"
-            alt="Twinkle Little Tart"
+            src={logoSrc}
+            alt={businessName}
             className="w-16 h-16 rounded-2xl mx-auto bg-white p-1 mb-3 shadow"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = '/logo.png';
+            }}
           />
-          <h1 className="font-display text-2xl font-semibold">Twinkle Little Tart</h1>
+          <h1 className="font-display text-2xl font-semibold">{businessName}</h1>
           <p className="text-xs text-[#E6D5C3] mt-1">First-time Superadmin Setup</p>
         </div>
 

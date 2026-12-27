@@ -107,8 +107,8 @@ export function MarkPaidModal({ invoice, client, onClose, onSuccess }: MarkPaidM
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 backdrop-blur-[1px]">
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#FAF7F2] border border-[#E6DDD0] shadow-2xl max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E6DDD0] bg-white rounded-t-3xl">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[#FAF7F2] border border-[#E6DDD0] shadow-2xl max-h-[90dvh] overflow-y-auto">
+        <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[#E6DDD0] bg-white rounded-t-3xl">
           <div>
             <h3 className="font-display text-lg font-semibold text-[#3B2314]">
               {receiptState ? 'Receipt Ready' : 'Mark Paid / Record Payment'}
@@ -126,7 +126,10 @@ export function MarkPaidModal({ invoice, client, onClose, onSuccess }: MarkPaidM
         </div>
 
         {!receiptState ? (
-          <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4"
+          >
             <div className="flex items-center justify-between rounded-2xl bg-white border border-[#E6DDD0] px-4 py-3">
               <span className="text-xs font-semibold uppercase tracking-wider text-[#7C6A5C]">
                 Balance Due
@@ -234,7 +237,7 @@ export function MarkPaidModal({ invoice, client, onClose, onSuccess }: MarkPaidM
             </div>
           </form>
         ) : (
-          <div className="p-5 space-y-4">
+          <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4">
             <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center gap-3">
               <CheckCircle2 className="w-8 h-8 text-emerald-600 shrink-0" />
               <div>
@@ -265,7 +268,7 @@ export function MarkPaidModal({ invoice, client, onClose, onSuccess }: MarkPaidM
                 clientPhone={activeClient.phone}
                 hasPdfInR2={receiptState.pdfUploaded}
                 filename={`RCP-${receiptState.payment.number}.pdf`}
-                messageText={`Hi ${activeClient.name}, thank you for your payment of ${formatINRPlain(receiptState.payment.amount_paise)} towards invoice ${receiptState.updatedInvoice.number}. Here is your receipt (RCP-${receiptState.payment.number}) from Twinkle Little Tart.`}
+                messageText={`Hi ${activeClient.name}, thank you for your payment of ${formatINRPlain(receiptState.payment.amount_paise)} towards invoice ${receiptState.updatedInvoice.number}. Here is your receipt (RCP-${receiptState.payment.number}) from ${settingsData?.settings?.business_name || 'us'}.`}
                 onPhoneUpdated={(phone) => setActiveClient((prev) => ({ ...prev, phone }))}
                 onEnsurePdf={async () => {
                   if (!settingsData?.settings) throw new Error('Settings not loaded');

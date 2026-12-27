@@ -3,14 +3,16 @@ import { Link } from 'react-router-dom';
 import { Check, Loader2, Search } from 'lucide-react';
 import { formatDateIN, formatINR, PAYMENT_MODE_LABELS } from '../../shared/format';
 import { usePayments } from '../hooks/useApi';
+import { useDebouncedValue } from '../hooks/useDebounce';
 
 export function PaymentsPage() {
   const [q, setQ] = useState('');
+  const debouncedQ = useDebouncedValue(q, 350);
   const [mode, setMode] = useState('all');
   const [page, setPage] = useState(0);
-  const limit = 50;
+  const limit = 30;
 
-  const { data, isLoading } = usePayments(q, mode, limit, page * limit);
+  const { data, isLoading } = usePayments(debouncedQ, mode, limit, page * limit);
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / limit));
 

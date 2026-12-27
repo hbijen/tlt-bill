@@ -4,9 +4,18 @@ export interface AuthUser {
   role: 'superadmin' | 'admin' | 'staff';
 }
 
+export interface PublicBranding {
+  business_name: string;
+  app_name: string;
+  tagline: string | null;
+  logo_r2_key: string | null;
+}
+
 export interface Settings {
   id: number;
   business_name: string;
+  app_name?: string;
+  tagline?: string | null;
   address1: string;
   address2: string | null;
   city: string;
@@ -21,6 +30,9 @@ export interface Settings {
   gst_regime: 'composition' | 'regular' | 'non_gst';
   composition_declaration: string;
   logo_r2_key: string | null;
+  qr_logo_r2_key?: string | null;
+  upi_id?: string | null;
+  upi_include_amount?: number;
   invoice_number_pattern: string;
   invoice_number_counter: number;
   quote_number_pattern: string;
@@ -34,6 +46,12 @@ export interface Settings {
   default_quote_terms: string | null;
   default_quote_footer: string | null;
   default_receipt_footer: string | null;
+  backup_retention_count: number;
+  last_backup_at: string | null;
+  last_backup_checked_at: string | null;
+  data_version?: number;
+  last_backup_version?: number;
+  audit_retention_months?: number;
   updated_at: string;
 }
 
@@ -122,6 +140,7 @@ export interface Invoice {
   share_token: string;
   pdf_r2_key: string | null;
   pdf_generated_at: string | null;
+  created_by_label?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -150,6 +169,7 @@ export interface Quote {
   share_token: string;
   pdf_r2_key: string | null;
   pdf_generated_at: string | null;
+  created_by_label?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -171,6 +191,7 @@ export interface Payment {
   share_token: string;
   receipt_r2_key: string | null;
   receipt_generated_at: string | null;
+  created_by_label?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -242,6 +263,8 @@ export interface Expense {
   notes: string | null;
   receipt_r2_key: string | null;
   receipt_content_type: string | null;
+  recurring_id?: string | null;
+  created_by_label?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -321,4 +344,80 @@ export interface ReportData {
     totalPaise: number;
     balancePaise: number;
   }[];
+}
+
+export interface IngredientSuggestion {
+  title: string;
+  category: string;
+  unit: string | null;
+  vendor_name: string | null;
+  last_amount_paise: number;
+  last_quantity: number | null;
+  last_date: string;
+  purchase_count: number;
+}
+
+export interface IngredientTrend {
+  name: string;
+  category: string;
+  displayUnit: string | null;
+  purchaseCount: number;
+  totalSpentPaise: number;
+  latestDate: string;
+  lastVendor: string | null;
+  lastUnit: string | null;
+  lastQty: number | null;
+  lastAmountPaise: number;
+  latestUnitPricePaise: number | null;
+  previousUnitPricePaise: number | null;
+  minUnitPricePaise: number | null;
+  maxUnitPricePaise: number | null;
+  changePct: number | null;
+  history: {
+    id: string;
+    date: string;
+    vendor_name: string | null;
+    amount_paise: number;
+    quantity: number | null;
+    unit: string | null;
+    unitPricePaise: number | null;
+    displayUnit: string | null;
+  }[];
+}
+
+export interface RecurringExpense {
+  id: string;
+  title: string;
+  expense_type: Expense['expense_type'];
+  category: string;
+  vendor_name: string | null;
+  default_amount_paise: number;
+  payment_mode: Expense['payment_mode'];
+  day_of_month: number;
+  notes: string | null;
+  is_active: number;
+  loggedThisMonth: boolean;
+  thisMonthExpenseId: string | null;
+  thisMonthAmountPaise: number | null;
+  thisMonthDate: string | null;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor_user_id: string | null;
+  actor_label: string;
+  actor_role: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  summary: string;
+  created_at: string;
+}
+
+export interface BackupEntry {
+  key: string;
+  size: number;
+  uploaded: string;
+  trigger: string;
+  totalRows: number;
 }

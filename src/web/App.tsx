@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuthStatus } from './hooks/useApi';
@@ -62,12 +62,20 @@ function PageLoader() {
 
 export function App() {
   const { data, isLoading } = useAuthStatus();
+  const branding = data?.branding;
+
+  useEffect(() => {
+    const title = branding?.app_name || branding?.business_name;
+    if (title) {
+      document.title = title;
+    }
+  }, [branding?.app_name, branding?.business_name]);
 
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#FAF7F2] text-[#7C6A5C] gap-2">
         <Loader2 className="w-5 h-5 animate-spin text-[#C65D3B]" />
-        <span className="text-sm font-medium">Loading Twinkle Little Tart...</span>
+        <span className="text-sm font-medium">Loading...</span>
       </div>
     );
   }
@@ -77,7 +85,7 @@ export function App() {
       <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/setup" element={<SetupPage />} />
+            <Route path="/setup" element={<SetupPage branding={branding} />} />
             <Route path="*" element={<Navigate to="/setup" replace />} />
           </Routes>
         </Suspense>
@@ -90,7 +98,7 @@ export function App() {
       <BrowserRouter>
         <Suspense fallback={<PageLoader />}>
           <Routes>
-            <Route path="/login" element={<LoginPage />} />
+            <Route path="/login" element={<LoginPage branding={branding} />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </Suspense>
@@ -101,7 +109,7 @@ export function App() {
   if (data.pinState === 'setup_required') {
     return (
       <Suspense fallback={<PageLoader />}>
-        <PinGatePage mode="setup" user={data.user} />
+        <PinGatePage mode="setup" user={data.user} branding={branding} />
       </Suspense>
     );
   }
@@ -109,7 +117,7 @@ export function App() {
   if (data.pinState === 'pin_required') {
     return (
       <Suspense fallback={<PageLoader />}>
-        <PinGatePage mode="verify" user={data.user} />
+        <PinGatePage mode="verify" user={data.user} branding={branding} />
       </Suspense>
     );
   }
@@ -119,22 +127,27 @@ export function App() {
       <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route element={<Layout user={data.user} />}>
-            <Route path="/" element={<DashboardPage />} />
+            <Route path="/" element={<DashboardPage user={data.user} />} />
             <Route path="/invoices" element={<InvoicesPage />} />
             <Route path="/invoices/new" element={<InvoiceFormPage />} />
-            <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+            <Route path="/invoices/:id" element={<InvoiceDetailPage user={data.user} />} />
             <Route path="/invoices/:id/edit" element={<InvoiceFormPage />} />
             <Route path="/quotes" element={<QuotesPage />} />
             <Route path="/quotes/new" element={<QuoteFormPage />} />
-            <Route path="/quotes/:id" element={<QuoteDetailPage />} />
+            <Route path="/quotes/:id" element={<QuoteDetailPage user={data.user} />} />
             <Route path="/quotes/:id/edit" element={<QuoteFormPage />} />
             <Route path="/payments" element={<PaymentsPage />} />
-            <Route path="/payments/:id" element={<PaymentDetailPage />} />
-            <Route path="/expenses" element={<ExpensesPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/payments/:id" element={<PaymentDetailPage user={data.user} />} />
+            <Route path="/expenses" element={<ExpensesPage user={data.user} />} />
+            <Route
+              path="/reports"
+              element={
+                data.user.role === 'staff' ? <Navigate to="/" replace /> : <ReportsPage />
+              }
+            />
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/clients/:id" element={<ClientDetailPage />} />
-            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/products" element={<ProductsPage user={data.user} />} />
             <Route path="/settings" element={<SettingsPage user={data.user} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

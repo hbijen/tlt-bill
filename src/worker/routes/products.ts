@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
-import { requireAuth } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
+import { logAudit } from '../lib/audit';
 import { generateId } from '../lib/crypto';
 
 const products = new Hono<AppEnv>();
@@ -24,18 +25,35 @@ products.get('/', async (c) => {
     params.push(tag);
   }
 
-  const [rows, tags] = await Promise.all([
-    c.env.DB.prepare(`SELECT * FROM products WHERE ${where} ORDER BY name ASC`)
+  if (!q && !tag) {
+    const res = await c.env.DB.prepare(
+      `SELECT id, name, notes, price_paise, default_qty, tag, hsn_code
+       FROM products WHERE ${where} ORDER BY name ASC`
+    )
       .bind(...params)
-      .all(),
+      .all<{ id: string; name: string; notes: string | null; price_paise: number; default_qty: number; tag: string | null; hsn_code: string | null }>();
+    const list = res.results ?? [];
+    const tagSet = new Set<string>();
+    for (const p of list) {
+      if (p.tag && p.tag.trim()) tagSet.add(p.tag.trim());
+    }
+    const sortedTags = Array.from(tagSet).sort((a, b) => a.localeCompare(b));
+    return c.json({ products: list, tags: sortedTags });
+  }
+
+  const [rows, tagsRes] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT id, name, notes, price_paise, default_qty, tag, hsn_code
+       FROM products WHERE ${where} ORDER BY name ASC`
+    ).bind(...params),
     c.env.DB.prepare(
       `SELECT DISTINCT tag FROM products WHERE deleted_at IS NULL AND tag IS NOT NULL AND tag != '' ORDER BY tag ASC`
-    ).all<{ tag: string }>(),
+    ),
   ]);
 
   return c.json({
-    products: rows.results ?? [],
-    tags: (tags.results ?? []).map((t) => t.tag),
+    products: rows?.results ?? [],
+    tags: ((tagsRes?.results ?? []) as { tag: string }[]).map((t) => t.tag),
   });
 });
 
@@ -76,7 +94,11 @@ products.post('/', zValidator('json', productSchema), async (c) => {
 products.patch('/:id', zValidator('json', productSchema.partial()), async (c) => {
   const id = c.req.param('id');
   const data = c.req.valid('json');
-  const exists = await c.env.DB.prepare(`SELECT id FROM products WHERE id = ?`).bind(id).first();
+  const exists = await c.env.DB.prepare(
+    `SELECT id FROM products WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first();
   if (!exists) return c.json({ error: 'Product not found' }, 404);
 
   const fields: (keyof typeof data)[] = [
@@ -107,12 +129,24 @@ products.patch('/:id', zValidator('json', productSchema.partial()), async (c) =>
   return c.json({ product });
 });
 
-products.delete('/:id', async (c) => {
+products.delete('/:id', requireAdminOrSuperadmin, async (c) => {
   const id = c.req.param('id');
   const now = new Date().toISOString();
+  const row = await c.env.DB.prepare(
+    `SELECT name FROM products WHERE id = ? AND deleted_at IS NULL`
+  )
+    .bind(id)
+    .first<{ name: string }>();
+  if (!row) return c.json({ error: 'Product not found' }, 404);
   await c.env.DB.prepare(`UPDATE products SET deleted_at = ?, updated_at = ? WHERE id = ?`)
     .bind(now, now, id)
     .run();
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'product.delete',
+    entityType: 'product',
+    entityId: id,
+    summary: `Deleted menu item ${row?.name ?? id}`,
+  });
   return c.json({ ok: true });
 });
 
