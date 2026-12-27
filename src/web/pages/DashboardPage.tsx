@@ -8,9 +8,7 @@ import {
   Loader2,
   Plus,
   ReceiptText,
-  TrendingUp,
   UserPlus,
-  Zap,
 } from 'lucide-react';
 import { formatDateIN, formatINR, PAYMENT_MODE_LABELS } from '../../shared/format';
 import { useDashboard, useSettings } from '../hooks/useApi';
@@ -26,7 +24,6 @@ export function DashboardPage({ user }: { user: AuthUser }) {
   const businessName = settingsData?.settings?.business_name || 'Billing';
   const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
-  const isRestricted = Boolean(data?.restricted || user.role === 'staff');
 
   if (isLoading) {
     return (
@@ -85,171 +82,43 @@ export function DashboardPage({ user }: { user: AuthUser }) {
         </div>
       </div>
 
-      {/* KPI Cards */}
-      {isRestricted ? (
-        <div className="grid grid-cols-2 gap-3 sm:gap-4">
-          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5" /> Unpaid Balance
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
-              {formatINR(data.outstanding.totalPaise)}
-            </p>
-            <p className="text-xs text-amber-800 mt-1">{data.outstanding.count} pending bills</p>
-          </div>
-          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
-              Active Orders
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
-              {data.counts.invoices.toLocaleString('en-IN')}
-            </p>
-            <p className="text-xs text-[#7C6A5C] mt-1">{data.counts.openQuotes} open quotes</p>
-          </div>
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4">
+        <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
+            <AlertCircle className="w-3.5 h-3.5" /> Pending ({data.fyLabel})
+          </p>
+          <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
+            {formatINR(data.outstanding.totalPaise)}
+          </p>
+          <p className="text-xs text-amber-800 mt-1">
+            {data.outstanding.count} pending {data.outstanding.count === 1 ? 'bill' : 'bills'}
+          </p>
         </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
-              Collected This Month
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
-              {formatINR(data.revenue.thisMonthPaise)}
-            </p>
-            <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.thisMonthCount} payments</p>
-          </div>
-
-          <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
-              {data.fyLabel} Revenue
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
-              {formatINR(data.revenue.fyPaise)}
-            </p>
-            <p className="text-xs text-[#7C6A5C] mt-1">{data.revenue.fyCount} payments</p>
-          </div>
-
-          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800 flex items-center gap-1">
-              <AlertCircle className="w-3.5 h-3.5" /> Unpaid Balance
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold text-[#C65D3B] mt-1 tabular-nums">
-              {formatINR(data.outstanding.totalPaise)}
-            </p>
-            <p className="text-xs text-amber-800 mt-1">{data.outstanding.count} pending bills</p>
-          </div>
-
-          <div className="rounded-2xl bg-[#3B2314] text-[#FAF7F2] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#E6D5C3] flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> All-Time Collected
-            </p>
-            <p className="font-display text-xl sm:text-2xl font-semibold mt-1 tabular-nums">
-              {formatINR(data.revenue.allTimePaise)}
-            </p>
-            <p className="text-xs text-[#E6D5C3] mt-1">{data.revenue.allTimeCount} receipts</p>
-          </div>
+        <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+            Active Orders
+          </p>
+          <p className="font-display text-xl sm:text-2xl font-semibold text-[#3B2314] mt-1 tabular-nums">
+            {data.counts.invoices.toLocaleString('en-IN')}
+          </p>
+          <p className="text-xs text-[#7C6A5C] mt-1">{data.counts.openQuotes} open quotes</p>
         </div>
-      )}
+      </div>
 
-      {/* Costs & Operating Profit */}
-      {!isRestricted && data.expenses && data.profit && (
-      <section className="rounded-2xl bg-white border border-[#E6DDD0] p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-lg font-semibold text-[#3B2314]">
-              Costs &amp; Operating Profit
-            </h2>
-            <p className="text-xs text-[#7C6A5C]">
-              Operating Profit excludes one-time Capital (CapEx) purchases
-            </p>
-          </div>
-          <Link
-            to="/expenses"
-            className="text-xs font-semibold text-[#C65D3B] hover:underline inline-flex items-center gap-1"
-          >
-            Manage expenses <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {[
-            {
-              title: 'This Month',
-              rev: data.revenue.thisMonthPaise,
-              exp: data.expenses.thisMonth,
-              opProfit: data.profit.thisMonthOperatingPaise,
-            },
-            {
-              title: data.fyLabel,
-              rev: data.revenue.fyPaise,
-              exp: data.expenses.fy,
-              opProfit: data.profit.fyOperatingPaise,
-            },
-          ].map((col) => (
-            <div
-              key={col.title}
-              className="rounded-2xl bg-[#FAF7F2] border border-[#E6DDD0] p-4 space-y-2 text-sm"
-            >
-              <div className="flex items-center justify-between border-b border-[#E6DDD0] pb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#5B3A26]">
-                  {col.title}
-                </span>
-                <span className="text-xs text-[#7C6A5C] tabular-nums">
-                  Collected: {formatINR(col.rev)}
-                </span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-[#5B3A26]">Ingredients</span>
-                <span className="font-semibold tabular-nums">{formatINR(col.exp.ingredientPaise)}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-[#5B3A26]">Order Fulfillment</span>
-                <span className="font-semibold tabular-nums">{formatINR(col.exp.fulfillmentPaise)}</span>
-              </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-[#5B3A26] inline-flex items-center gap-1">
-                  Operating
-                  {col.exp.electricityPaise > 0 && (
-                    <span className="text-[10px] text-purple-700 inline-flex items-center gap-0.5">
-                      (<Zap className="w-2.5 h-2.5" />
-                      {formatINR(col.exp.electricityPaise)})
-                    </span>
-                  )}
-                </span>
-                <span className="font-semibold tabular-nums">{formatINR(col.exp.operatingPaise)}</span>
-              </div>
-              <div className="flex justify-between pt-2 border-t border-[#E6DDD0] font-bold">
-                <span className="text-[#3B2314]">Operating Profit</span>
-                <span
-                  className={`tabular-nums ${
-                    col.opProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                  }`}
-                >
-                  {formatINR(col.opProfit)}
-                </span>
-              </div>
-              <div className="flex justify-between text-[11px] text-[#7C6A5C]">
-                <span>Capital Spend (CapEx)</span>
-                <span className="tabular-nums font-medium">{formatINR(col.exp.capitalPaise)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      )}
-
-      {/* Pending Bills */}
+      {/* Pending Bills (Current FY) */}
       {data.unpaidInvoices.length > 0 && (
         <section className="rounded-2xl bg-white border border-[#E6DDD0] overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-[#E6DDD0] flex items-center justify-between">
+          <div className="px-5 py-3.5 border-b border-[#E6DDD0] flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-semibold text-[#3B2314]">
-              Pending Payments ({data.outstanding.count})
+              Pending Payments · {data.fyLabel} ({data.outstanding.count})
             </h2>
             <Link
-              to="/invoices?status=unpaid"
-              className="text-xs font-semibold text-[#C65D3B] hover:underline inline-flex items-center gap-1"
+              to={user.role === 'staff' ? '/invoices?status=unpaid' : '/reports?tab=pending'}
+              className="text-xs font-semibold text-[#C65D3B] hover:underline inline-flex items-center gap-1 shrink-0"
             >
-              View all <ArrowRight className="w-3.5 h-3.5" />
+              {user.role === 'staff' ? 'View all' : 'All pending'}{' '}
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
           <div className="divide-y divide-[#F1ECE3]">

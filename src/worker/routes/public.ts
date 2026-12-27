@@ -152,7 +152,7 @@ pub.get('/logo', async (c) => {
       obj.writeHttpMetadata(headers);
       if (!headers.get('content-type')) headers.set('content-type', 'image/png');
       headers.set('x-content-type-options', 'nosniff');
-      headers.set('content-security-policy', "default-src 'none'; sandbox");
+      headers.set('content-security-policy', "default-src 'none'");
       headers.set(
         'cache-control',
         isVersioned ? 'public, max-age=31536000, immutable' : 'public, max-age=86400'
@@ -183,7 +183,7 @@ pub.get('/icon/:variant', async (c) => {
       obj.writeHttpMetadata(headers);
       if (!headers.get('content-type')) headers.set('content-type', 'image/png');
       headers.set('x-content-type-options', 'nosniff');
-      headers.set('content-security-policy', "default-src 'none'; sandbox");
+      headers.set('content-security-policy', "default-src 'none'");
       headers.set(
         'cache-control',
         isVersioned ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'

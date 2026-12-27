@@ -368,7 +368,7 @@ export function BillOfSupplyPdf({
                 </Text>
                 {settings.upi_include_amount ? (
                   <Text style={styles.qrText}>
-                    Amount: Rs. {formatINRPlain(inv.balance_paise)}
+                    Amount: {formatINRPlain(inv.balance_paise)}
                   </Text>
                 ) : null}
                 <Text style={styles.qrHint}>GPay · PhonePe · Paytm · Any UPI App</Text>

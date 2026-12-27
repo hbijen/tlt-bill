@@ -42,7 +42,8 @@ export async function renderAndUploadInvoicePdf(args: {
         includeAmount: Boolean(args.settings.upi_include_amount ?? 1),
         qrLogoUrl: resolveQrLogoUrl(args.settings),
       });
-    } catch {
+    } catch (err) {
+      console.error('Failed to generate UPI QR code:', err);
       qrCodeDataUrl = null;
     }
   }

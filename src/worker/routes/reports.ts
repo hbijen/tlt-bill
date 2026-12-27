@@ -319,6 +319,45 @@ reports.get('/', async (c) => {
   });
 });
 
+reports.get('/pending', async (c) => {
+  const rawFrom = c.req.query('from')?.trim();
+  const rawTo = c.req.query('to')?.trim();
+  const from = isIsoDate(rawFrom) ? rawFrom : '';
+  const to = isIsoDate(rawTo) ? rawTo : '';
+  const invDate = buildDateFilter('i.issue_date', from, to);
+
+  const rowsRes = await c.env.DB.prepare(
+    `SELECT i.id, i.number, i.status, i.issue_date, i.total_paise, i.paid_paise, i.balance_paise,
+            i.event_name, i.share_token, i.pdf_r2_key,
+            c.id AS client_id, c.name AS client_name, c.phone AS client_phone
+     FROM invoices i
+     JOIN clients c ON c.id = i.client_id
+     WHERE i.deleted_at IS NULL AND i.status IN ('sent', 'partial') AND i.balance_paise > 0${invDate.sql}
+     ORDER BY i.issue_date DESC, i.created_at DESC
+     LIMIT 500`
+  )
+    .bind(...invDate.params)
+    .all<any>();
+
+  const invoices = rowsRes.results ?? [];
+  let totalPendingPaise = 0;
+  let totalBilledPaise = 0;
+  for (const inv of invoices) {
+    totalPendingPaise += Number(inv.balance_paise ?? 0);
+    totalBilledPaise += Number(inv.total_paise ?? 0);
+  }
+
+  return c.json({
+    range: { from: from || null, to: to || null },
+    summary: {
+      count: invoices.length,
+      totalPendingPaise,
+      totalBilledPaise,
+    },
+    invoices,
+  });
+});
+
 reports.get('/export', async (c) => {
   const kind = (c.req.query('kind') ?? 'invoices').trim();
   const rawFrom = c.req.query('from')?.trim();
@@ -330,15 +369,19 @@ reports.get('/export', async (c) => {
   let csv = '';
   let filename = `billing-${kind}-${rangeTag}.csv`;
 
-  if (kind === 'invoices') {
+  if (kind === 'invoices' || kind === 'pending') {
     const f = buildDateFilter('i.issue_date', from, to);
+    const pendingSql =
+      kind === 'pending'
+        ? " AND i.status IN ('sent', 'partial') AND i.balance_paise > 0"
+        : '';
     const rows = await c.env.DB.prepare(
       `SELECT i.number, i.issue_date, i.status, cl.name AS client_name, cl.phone AS client_phone,
               i.subtotal_paise, i.discount_paise, i.total_paise, i.paid_paise, i.balance_paise,
               i.event_name, i.tag
        FROM invoices i
        JOIN clients cl ON cl.id = i.client_id
-       WHERE i.deleted_at IS NULL${f.sql}
+       WHERE i.deleted_at IS NULL${pendingSql}${f.sql}
        ORDER BY i.issue_date DESC, i.number DESC`
     )
       .bind(...f.params)

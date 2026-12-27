@@ -352,26 +352,7 @@ export function useDashboard() {
     queryKey: ['dashboard'],
     queryFn: () =>
       apiFetch<{
-        restricted?: boolean;
         fyLabel: string;
-        revenue: {
-          thisMonthPaise: number;
-          thisMonthCount: number;
-          fyPaise: number;
-          fyCount: number;
-          allTimePaise: number;
-          allTimeCount: number;
-        };
-        expenses: {
-          thisMonth: ExpenseSummary;
-          fy: ExpenseSummary;
-        } | null;
-        profit: {
-          thisMonthOperatingPaise: number;
-          fyOperatingPaise: number;
-          thisMonthNetCashPaise: number;
-          fyNetCashPaise: number;
-        } | null;
         outstanding: { totalPaise: number; count: number };
         counts: { invoices: number; openQuotes: number; clients: number; products: number };
         unpaidInvoices: Invoice[];
@@ -980,12 +961,29 @@ export function useUploadExpenseReceiptMutation() {
   });
 }
 
-export function useReports(params: { from?: string; to?: string }) {
+export function useReports(params: { from?: string; to?: string }, enabled = true) {
   const sp = new URLSearchParams();
   if (params.from) sp.set('from', params.from);
   if (params.to) sp.set('to', params.to);
   return useQuery({
     queryKey: ['reports', sp.toString()],
+    enabled,
     queryFn: () => apiFetch<ReportData>(`/api/reports?${sp.toString()}`),
+  });
+}
+
+export function usePendingPaymentsReport(params: { from?: string; to?: string }, enabled = true) {
+  const sp = new URLSearchParams();
+  if (params.from) sp.set('from', params.from);
+  if (params.to) sp.set('to', params.to);
+  return useQuery({
+    queryKey: ['reports', 'pending', sp.toString()],
+    enabled,
+    queryFn: () =>
+      apiFetch<{
+        range: { from: string | null; to: string | null };
+        summary: { count: number; totalPendingPaise: number; totalBilledPaise: number };
+        invoices: Invoice[];
+      }>(`/api/reports/pending?${sp.toString()}`),
   });
 }

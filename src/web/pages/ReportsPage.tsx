@@ -1,13 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Download, Loader2, TrendingUp, Zap } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AlertCircle, CheckCircle2, Download, Loader2, Search, TrendingUp, Zap } from 'lucide-react';
 import {
   EXPENSE_TYPE_LABELS,
+  formatDateIN,
   formatINR,
   PAYMENT_MODE_LABELS,
   todayISO,
 } from '../../shared/format';
-import { useReports } from '../hooks/useApi';
+import { usePendingPaymentsReport, useReports } from '../hooks/useApi';
+import { StatusBadge } from '../components/StatusBadge';
+import { MarkPaidModal } from '../components/MarkPaidModal';
+import type { Client, Invoice } from '../lib/types';
 
 type PeriodKey =
   | 'this_month'
@@ -60,23 +64,64 @@ function formatMonthLabel(ym: string): string {
 }
 
 export function ReportsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab: 'overview' | 'pending' =
+    searchParams.get('tab') === 'pending' ? 'pending' : 'overview';
+
   const [period, setPeriod] = useState<PeriodKey>('fy');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
+
+  const [pendingPeriod, setPendingPeriod] = useState<PeriodKey>('all');
+  const [pendingFrom, setPendingFrom] = useState('');
+  const [pendingTo, setPendingTo] = useState('');
+  const [pendingQ, setPendingQ] = useState('');
+  const [payingInvoice, setPayingInvoice] = useState<Invoice | null>(null);
 
   const range = useMemo(() => {
     if (period === 'custom') return { from: customFrom, to: customTo };
     return getPeriodRange(period);
   }, [period, customFrom, customTo]);
 
-  const { data, isLoading } = useReports(range);
+  const pendingRange = useMemo(() => {
+    if (pendingPeriod === 'custom') return { from: pendingFrom, to: pendingTo };
+    return getPeriodRange(pendingPeriod);
+  }, [pendingPeriod, pendingFrom, pendingTo]);
 
-  const exportUrl = (kind: 'invoices' | 'payments' | 'expenses') => {
+  const { data, isLoading } = useReports(range, tab === 'overview');
+  const { data: pendingData, isLoading: loadingPending } = usePendingPaymentsReport(
+    pendingRange,
+    tab === 'pending'
+  );
+
+  const filteredPending = useMemo(() => {
+    const list = pendingData?.invoices ?? [];
+    const term = pendingQ.trim().toLowerCase();
+    if (!term) return list;
+    return list.filter(
+      (inv) =>
+        inv.number.toLowerCase().includes(term) ||
+        (inv.client_name ?? '').toLowerCase().includes(term) ||
+        (inv.client_phone ?? '').toLowerCase().includes(term) ||
+        (inv.event_name ?? '').toLowerCase().includes(term)
+    );
+  }, [pendingData?.invoices, pendingQ]);
+
+  const exportUrl = (kind: 'invoices' | 'payments' | 'expenses' | 'pending') => {
+    const r = kind === 'pending' ? pendingRange : range;
     const sp = new URLSearchParams({ kind });
-    if (range.from) sp.set('from', range.from);
-    if (range.to) sp.set('to', range.to);
+    if (r.from) sp.set('from', r.from);
+    if (r.to) sp.set('to', r.to);
     return `/api/reports/export?${sp.toString()}`;
   };
+
+  function switchTab(next: 'overview' | 'pending') {
+    if (next === 'pending') {
+      setSearchParams({ tab: 'pending' }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  }
 
   const s = data?.summary;
   const maxMonthVal = useMemo(() => {
@@ -105,20 +150,201 @@ export function ReportsPage() {
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {(['invoices', 'payments', 'expenses'] as const).map((kind) => (
+          {tab === 'pending' ? (
             <a
-              key={kind}
-              href={exportUrl(kind)}
+              href={exportUrl('pending')}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] px-3 py-2 text-xs font-semibold transition"
             >
               <Download className="w-3.5 h-3.5" />
-              {kind === 'invoices' ? 'Bills CSV' : kind === 'payments' ? 'Receipts CSV' : 'Expenses CSV'}
+              Pending CSV
             </a>
-          ))}
+          ) : (
+            (['invoices', 'payments', 'expenses'] as const).map((kind) => (
+              <a
+                key={kind}
+                href={exportUrl(kind)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] px-3 py-2 text-xs font-semibold transition"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {kind === 'invoices' ? 'Bills CSV' : kind === 'payments' ? 'Receipts CSV' : 'Expenses CSV'}
+              </a>
+            ))
+          )}
         </div>
       </div>
 
-      {/* Period Filters */}
+      {/* Report Tabs */}
+      <div className="flex gap-1.5">
+        <button
+          onClick={() => switchTab('overview')}
+          className={`rounded-xl px-3.5 py-2 text-xs font-semibold border cursor-pointer ${
+            tab === 'overview'
+              ? 'bg-[#3B2314] text-white border-[#3B2314]'
+              : 'bg-white text-[#5B3A26] border-[#E6DDD0] hover:bg-[#F1ECE3]'
+          }`}
+        >
+          Overview &amp; P&amp;L
+        </button>
+        <button
+          onClick={() => switchTab('pending')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold border cursor-pointer ${
+            tab === 'pending'
+              ? 'bg-[#3B2314] text-white border-[#3B2314]'
+              : 'bg-white text-[#5B3A26] border-[#E6DDD0] hover:bg-[#F1ECE3]'
+          }`}
+        >
+          <AlertCircle className="w-3.5 h-3.5" /> Pending Payments
+        </button>
+      </div>
+
+      {tab === 'pending' ? (
+        <div className="space-y-4">
+          {/* Pending Period Filters */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['all', 'All Time'],
+                ['fy', 'Current FY'],
+                ['last_fy', 'Last FY'],
+                ['this_month', 'This Month'],
+                ['last_month', 'Last Month'],
+                ['this_quarter', 'This Quarter'],
+                ['custom', 'Custom'],
+              ] as [PeriodKey, string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setPendingPeriod(k)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+                  pendingPeriod === k
+                    ? 'bg-[#3B2314] text-white border-[#3B2314]'
+                    : 'bg-white text-[#5B3A26] border-[#E6DDD0] hover:bg-[#F1ECE3]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+
+            {pendingPeriod === 'custom' && (
+              <div className="flex items-center gap-1.5 ml-1">
+                <input
+                  type="date"
+                  value={pendingFrom}
+                  onChange={(e) => setPendingFrom(e.target.value)}
+                  className="rounded-lg border border-[#E6DDD0] bg-white px-2 py-1 text-xs"
+                />
+                <span className="text-xs text-[#7C6A5C]">to</span>
+                <input
+                  type="date"
+                  value={pendingTo}
+                  onChange={(e) => setPendingTo(e.target.value)}
+                  className="rounded-lg border border-[#E6DDD0] bg-white px-2 py-1 text-xs"
+                />
+              </div>
+            )}
+          </div>
+
+          {loadingPending || !pendingData ? (
+            <div className="py-16 flex items-center justify-center gap-2 text-[#7C6A5C]">
+              <Loader2 className="w-5 h-5 animate-spin" /> Loading pending payments...
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+                    Total Pending
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#C65D3B] mt-1 tabular-nums">
+                    {formatINR(pendingData.summary.totalPendingPaise)}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white border border-[#E6DDD0] p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+                    Pending Bills
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#3B2314] mt-1 tabular-nums">
+                    {pendingData.summary.count.toLocaleString('en-IN')}
+                  </p>
+                </div>
+                <div className="col-span-2 sm:col-span-1 rounded-2xl bg-white border border-[#E6DDD0] p-4">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#7C6A5C]">
+                    Total Billed
+                  </p>
+                  <p className="font-display text-xl font-bold text-[#3B2314] mt-1 tabular-nums">
+                    {formatINR(pendingData.summary.totalBilledPaise)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-[#7C6A5C] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pendingQ}
+                  onChange={(e) => setPendingQ(e.target.value)}
+                  placeholder="Search bill #, client, phone, event..."
+                  className="w-full rounded-xl border border-[#E6DDD0] bg-white pl-9 pr-3 py-2.5 text-sm"
+                />
+              </div>
+
+              <section className="rounded-2xl bg-white border border-[#E6DDD0] overflow-hidden">
+                {filteredPending.length === 0 ? (
+                  <p className="py-12 text-center text-sm text-[#7C6A5C]">
+                    No pending payments found for this filter.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F1ECE3]">
+                    {filteredPending.map((inv) => (
+                      <div
+                        key={inv.id}
+                        className="px-4 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-[#FAF7F2]/60"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Link
+                              to={`/invoices/${inv.id}`}
+                              className="text-sm font-semibold text-[#3B2314] hover:text-[#C65D3B]"
+                            >
+                              {inv.number}
+                            </Link>
+                            <StatusBadge status={inv.status} />
+                          </div>
+                          <p className="text-xs text-[#7C6A5C] truncate mt-0.5">
+                            {inv.client_name}
+                            {inv.client_phone ? ` · ${inv.client_phone}` : ''}
+                            {' · '}
+                            {formatDateIN(inv.issue_date)}
+                            {inv.event_name ? ` · ${inv.event_name}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                          <div className="text-right">
+                            <p className="text-sm font-bold text-[#C65D3B] tabular-nums">
+                              {formatINR(inv.balance_paise)}
+                            </p>
+                            <p className="text-[11px] text-[#7C6A5C] tabular-nums">
+                              of {formatINR(inv.total_paise)}
+                            </p>
+                          </div>
+                          <button
+                            onClick={() => setPayingInvoice(inv)}
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#2D6A4F] hover:bg-[#22543D] text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Mark Paid
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Period Filters */}
       <div className="flex flex-wrap items-center gap-1.5">
         {(
           [
@@ -469,6 +695,36 @@ export function ReportsPage() {
             </section>
           </div>
         </>
+      )}
+        </>
+      )}
+
+      {payingInvoice && (
+        <MarkPaidModal
+          invoice={payingInvoice}
+          client={
+            {
+              id: payingInvoice.client_id,
+              legacy_id: null,
+              number: '',
+              name: payingInvoice.client_name ?? 'Client',
+              phone: payingInvoice.client_phone ?? null,
+              email: null,
+              address1: null,
+              city: null,
+              state: null,
+              postal_code: null,
+              gstin: null,
+              private_notes: null,
+              balance_paise: payingInvoice.balance_paise,
+              paid_to_date_paise: 0,
+              deleted_at: null,
+              created_at: '',
+              updated_at: '',
+            } satisfies Client
+          }
+          onClose={() => setPayingInvoice(null)}
+        />
       )}
     </div>
   );

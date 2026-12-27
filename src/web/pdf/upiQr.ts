@@ -24,14 +24,42 @@ export function buildUpiUri({
   return `upi://pay?${params.toString()}`;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = (err) => reject(err);
-    img.src = src;
+async function loadLogoSource(url: string): Promise<{
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
+  const res = await fetch(url, { credentials: 'same-origin' });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch QR logo (${res.status})`);
+  }
+  const blob = await res.blob();
+  if (typeof createImageBitmap === 'function') {
+    const bitmap = await createImageBitmap(blob);
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      cleanup: () => bitmap.close(),
+    };
+  }
+  const objUrl = URL.createObjectURL(blob);
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = (err) => {
+      URL.revokeObjectURL(objUrl);
+      reject(err);
+    };
+    el.src = objUrl;
   });
+  return {
+    source: img,
+    width: img.naturalWidth,
+    height: img.naturalHeight,
+    cleanup: () => URL.revokeObjectURL(objUrl),
+  };
 }
 
 export async function generateUpiQrDataUrl(
@@ -56,15 +84,19 @@ export async function generateUpiQrDataUrl(
     },
   });
 
+  // Snapshot a clean, untainted QR before compositing the center logo
+  const plainQrDataUrl = canvas.toDataURL('image/png');
+
   if (params.qrLogoUrl) {
+    let loaded: Awaited<ReturnType<typeof loadLogoSource>> | null = null;
     try {
-      const img = await loadImage(params.qrLogoUrl);
+      loaded = await loadLogoSource(params.qrLogoUrl);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         // Preserve aspect ratio within 48×48 (safe under Level H 30% ECC on 240px QR)
         const maxLogoSize = 48;
-        const srcW = Math.max(1, img.naturalWidth || maxLogoSize);
-        const srcH = Math.max(1, img.naturalHeight || maxLogoSize);
+        const srcW = Math.max(1, loaded.width || maxLogoSize);
+        const srcH = Math.max(1, loaded.height || maxLogoSize);
         const scale = Math.min(maxLogoSize / srcW, maxLogoSize / srcH);
         const drawW = Math.max(1, Math.round(srcW * scale));
         const drawH = Math.max(1, Math.round(srcH * scale));
@@ -79,7 +111,7 @@ export async function generateUpiQrDataUrl(
         if (maskCtx) {
           maskCtx.imageSmoothingEnabled = true;
           maskCtx.imageSmoothingQuality = 'high';
-          maskCtx.drawImage(img, 0, 0, drawW, drawH);
+          maskCtx.drawImage(loaded.source, 0, 0, drawW, drawH);
           maskCtx.globalCompositeOperation = 'source-in';
           maskCtx.fillStyle = '#FFFFFF';
           maskCtx.fillRect(0, 0, drawW, drawH);
@@ -104,12 +136,16 @@ export async function generateUpiQrDataUrl(
 
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, logoX, logoY, drawW, drawH);
+        ctx.drawImage(loaded.source, logoX, logoY, drawW, drawH);
+        return canvas.toDataURL('image/png');
       }
     } catch {
-      // Render plain scannable QR if logo fails to load
+      // Fall back to plain scannable QR if logo fails to load or composite
+      return plainQrDataUrl;
+    } finally {
+      loaded?.cleanup();
     }
   }
 
-  return canvas.toDataURL('image/png');
+  return plainQrDataUrl;
 }
