@@ -236,3 +236,213 @@ export async function runBackupToR2(
     retentionCount,
   };
 }
+
+const RESTORE_INSERT_ORDER = [
+  'settings',
+  'users',
+  'invite_codes',
+  'clients',
+  'client_contacts',
+  'products',
+  'quotes',
+  'quote_items',
+  'invoices',
+  'invoice_items',
+  'payments',
+  'payment_allocations',
+  'ledger_entries',
+  'recurring_expenses',
+  'expenses',
+  'audit_logs',
+] as const;
+
+const RESTORE_DELETE_ORDER = [
+  'audit_logs',
+  'expenses',
+  'recurring_expenses',
+  'ledger_entries',
+  'payment_allocations',
+  'payments',
+  'invoice_items',
+  'invoices',
+  'quote_items',
+  'quotes',
+  'products',
+  'client_contacts',
+  'clients',
+  'invite_codes',
+  'sessions',
+  'users',
+  'settings',
+] as const;
+
+const VALID_IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+
+export interface RestoreResult {
+  key: string;
+  totalRows: number;
+  counts: Record<string, number>;
+  keptCurrentOwnerPassword: boolean;
+  restoredOwnerLabel: string;
+}
+
+export class RestoreError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function restoreBackupFromR2(
+  env: Env,
+  key: string,
+  actor: AuthUser,
+  sessionId: string,
+  options?: { keepCurrentOwnerPassword?: boolean }
+): Promise<RestoreResult> {
+  if (!key || !key.startsWith('backups/') || key.includes('..')) {
+    throw new RestoreError('Invalid backup key', 400);
+  }
+
+  const obj = await env.STORAGE.get(key);
+  if (!obj) {
+    throw new RestoreError('Backup file not found in R2', 404);
+  }
+
+  let parsed: { tables?: Record<string, unknown> };
+  try {
+    parsed = JSON.parse(await obj.text());
+  } catch {
+    throw new RestoreError('Backup file is not valid JSON', 400);
+  }
+
+  if (!parsed || typeof parsed !== 'object' || !parsed.tables || typeof parsed.tables !== 'object') {
+    throw new RestoreError('Backup JSON is missing "tables" payload', 400);
+  }
+
+  const tablesData = parsed.tables;
+  const rawUsers = Array.isArray(tablesData.users) ? (tablesData.users as Record<string, unknown>[]) : [];
+  const restoredOwnerRaw = rawUsers.find((u) => u && u.role === 'superadmin');
+  if (!restoredOwnerRaw || typeof restoredOwnerRaw.id !== 'string' || !restoredOwnerRaw.id) {
+    throw new RestoreError('Backup is missing a valid Owner (superadmin) account', 400);
+  }
+
+  // Capture current active session & current Owner password hash BEFORE wiping tables
+  const [currentSession, currentOwner, ...pragmaResults] = await env.DB.batch([
+    env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`).bind(sessionId),
+    env.DB.prepare(`SELECT id, code_hash FROM users WHERE id = ?`).bind(actor.id),
+    ...RESTORE_INSERT_ORDER.map((t) => env.DB.prepare(`PRAGMA table_info(${t})`)),
+  ]);
+
+  const sessionRow = (currentSession?.results?.[0] ?? null) as Record<string, unknown> | null;
+  const currentOwnerRow = (currentOwner?.results?.[0] ?? null) as { id: string; code_hash: string | null } | null;
+
+  const liveColumnsByTable = new Map<string, Set<string>>();
+  RESTORE_INSERT_ORDER.forEach((tbl, idx) => {
+    const cols = new Set<string>();
+    const rows = (pragmaResults[idx]?.results ?? []) as { name?: string }[];
+    for (const r of rows) {
+      if (r.name && VALID_IDENT.test(r.name)) cols.add(r.name);
+    }
+    liveColumnsByTable.set(tbl, cols);
+  });
+
+  // Also capture live columns for sessions so re-linking works cleanly
+  const sessColsRes = await env.DB.prepare(`PRAGMA table_info(sessions)`).all<{ name?: string }>();
+  const sessCols = new Set<string>();
+  for (const r of sessColsRes.results ?? []) {
+    if (r.name && VALID_IDENT.test(r.name)) sessCols.add(r.name);
+  }
+
+  const keepCurrentOwnerPassword = Boolean(
+    options?.keepCurrentOwnerPassword && currentOwnerRow?.code_hash
+  );
+
+  // Step A: Wipe all tables in child -> parent order
+  await env.DB.batch(RESTORE_DELETE_ORDER.map((tbl) => env.DB.prepare(`DELETE FROM ${tbl}`)));
+
+  // Helper to build chunked INSERT statements filtered to live columns
+  const insertRows = async (
+    tbl: string,
+    rows: Record<string, unknown>[],
+    allowedCols: Set<string>
+  ): Promise<number> => {
+    const stmts: D1PreparedStatement[] = [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const cols = Object.keys(row).filter((k) => allowedCols.has(k));
+      if (cols.length === 0) continue;
+      const placeholders = cols.map(() => '?').join(', ');
+      const values = cols.map((k) => (row[k] === undefined ? null : row[k]));
+      stmts.push(
+        env.DB.prepare(`INSERT INTO ${tbl} (${cols.join(', ')}) VALUES (${placeholders})`).bind(
+          ...values
+        )
+      );
+    }
+    const CHUNK = 50;
+    for (let i = 0; i < stmts.length; i += CHUNK) {
+      await env.DB.batch(stmts.slice(i, i + CHUNK));
+    }
+    return stmts.length;
+  };
+
+  // Step B: Re-insert tables in parent -> child order
+  const counts: Record<string, number> = {};
+  let totalRows = 0;
+  for (const tbl of RESTORE_INSERT_ORDER) {
+    const rawList = Array.isArray(tablesData[tbl])
+      ? (tablesData[tbl] as Record<string, unknown>[])
+      : [];
+    const rowsToInsert =
+      tbl === 'users' && keepCurrentOwnerPassword && currentOwnerRow?.code_hash
+        ? rawList.map((u) =>
+            u && u.id === restoredOwnerRaw.id
+              ? { ...u, code_hash: currentOwnerRow.code_hash }
+              : u
+          )
+        : rawList;
+
+    const inserted = await insertRows(tbl, rowsToInsert, liveColumnsByTable.get(tbl) ?? new Set());
+    counts[tbl] = inserted;
+    totalRows += inserted;
+
+    // Immediately re-link the caller's active session to the restored Owner ID
+    if (tbl === 'users' && sessionRow) {
+      await insertRows(
+        'sessions',
+        [{ ...sessionRow, user_id: restoredOwnerRaw.id, revoked_at: null }],
+        sessCols
+      );
+    }
+  }
+
+  // Step C: Sync last_backup_version = data_version so the next cron won't redundantly re-backup
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `UPDATE settings SET last_backup_version = data_version, last_backup_at = ?, last_backup_checked_at = ? WHERE id = 1`
+  )
+    .bind(now, now)
+    .run();
+
+  const restoredOwnerLabel = String(restoredOwnerRaw.label ?? actor.label ?? 'Owner');
+  await logAudit(
+    env.DB,
+    { id: restoredOwnerRaw.id, label: restoredOwnerLabel, role: 'superadmin' },
+    {
+      action: 'backup.restore',
+      entityType: 'backup',
+      entityId: key,
+      summary: `Restored D1 backup (${totalRows} rows${keepCurrentOwnerPassword ? ', kept current Owner password' : ', restored original Owner password'})`,
+    }
+  );
+
+  return {
+    key,
+    totalRows,
+    counts,
+    keptCurrentOwnerPassword: keepCurrentOwnerPassword,
+    restoredOwnerLabel,
+  };
+}

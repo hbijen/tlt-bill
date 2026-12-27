@@ -10,6 +10,7 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   Shield,
   UserPlus,
@@ -25,6 +26,7 @@ import {
   useRegenerateUserCodeMutation,
   useResetSessionPinMutation,
   useResetUserPinMutation,
+  useRestoreBackupMutation,
   useRevokeSessionMutation,
   useRunBackupMutation,
   useSessions,
@@ -36,7 +38,7 @@ import {
   useUploadQrLogoMutation,
 } from '../hooks/useApi';
 import { PwaInstallCard } from '../components/PwaInstallCard';
-import type { AuthUser, Settings } from '../lib/types';
+import type { AuthUser, BackupEntry, Settings } from '../lib/types';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -93,6 +95,7 @@ export function SettingsPage({ user }: { user: AuthUser }) {
     isSuperadmin && tab === 'backups'
   );
   const runBackup = useRunBackupMutation();
+  const restoreBackup = useRestoreBackupMutation();
 
   const [newUserName, setNewUserName] = useState('');
   const [newUserRole, setNewUserRole] = useState<'admin' | 'staff'>('staff');
@@ -100,6 +103,10 @@ export function SettingsPage({ user }: { user: AuthUser }) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
+  const [restoreTarget, setRestoreTarget] = useState<BackupEntry | null>(null);
+  const [restoreConfirmText, setRestoreConfirmText] = useState('');
+  const [keepOwnerPassword, setKeepOwnerPassword] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const [retentionInput, setRetentionInput] = useState<string>('5');
   const [auditRetentionInput, setAuditRetentionInput] = useState<string>('6');
   const [auditMsg, setAuditMsg] = useState<string | null>(null);
@@ -262,6 +269,32 @@ export function SettingsPage({ user }: { user: AuthUser }) {
       setTimeout(() => setBackupMsg(null), 3500);
     } catch (err: any) {
       setBackupMsg(err?.message || 'Backup failed');
+    }
+  }
+
+  async function handleConfirmRestore(e: React.FormEvent) {
+    e.preventDefault();
+    if (!restoreTarget || restoreConfirmText.trim() !== 'RESTORE') return;
+    setRestoreError(null);
+    setBackupMsg(null);
+    try {
+      const res = await restoreBackup.mutateAsync({
+        key: restoreTarget.key,
+        confirm: 'RESTORE',
+        keepCurrentOwnerPassword: keepOwnerPassword,
+      });
+      setRestoreTarget(null);
+      setRestoreConfirmText('');
+      setKeepOwnerPassword(false);
+      setBackupMsg(
+        `Restored ${res.restore.totalRows.toLocaleString('en-IN')} rows` +
+          (res.restore.keptCurrentOwnerPassword
+            ? ' (kept your current Owner password).'
+            : ' (original Owner password from backup is now active).')
+      );
+      setTimeout(() => setBackupMsg(null), 6000);
+    } catch (err: any) {
+      setRestoreError(err?.message || 'Restore failed');
     }
   }
 
@@ -1219,17 +1252,123 @@ export function SettingsPage({ user }: { user: AuthUser }) {
                       {formatBytes(b.size)}
                     </p>
                   </div>
-                  <a
-                    href={`/api/backups/download?key=${encodeURIComponent(b.key)}`}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] px-2.5 py-1.5 font-semibold text-[#3B2314] hover:bg-[#F1ECE3] shrink-0"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Download
-                  </a>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestoreTarget(b);
+                        setRestoreConfirmText('');
+                        setKeepOwnerPassword(false);
+                        setRestoreError(null);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Restore
+                    </button>
+                    <a
+                      href={`/api/backups/download?key=${encodeURIComponent(b.key)}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] px-2.5 py-1.5 font-semibold text-[#3B2314] hover:bg-[#F1ECE3]"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Download
+                    </a>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </section>
+      )}
+
+      {restoreTarget && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4 backdrop-blur-[1px]">
+          <form
+            onSubmit={handleConfirmRestore}
+            className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-[#FAF7F2] border border-[#E6DDD0] shadow-2xl max-h-[90dvh] overflow-y-auto"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[#E6DDD0] bg-white rounded-t-3xl">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#3B2314]">
+                  Restore Database Backup
+                </h3>
+                <p className="text-xs text-[#7C6A5C] font-mono truncate max-w-[260px]">
+                  {restoreTarget.key.split('/').pop()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRestoreTarget(null)}
+                disabled={restoreBackup.isPending}
+                className="rounded-full p-1.5 text-[#7C6A5C] hover:bg-[#F1ECE3] cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-5 space-y-4 text-xs">
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-amber-900 space-y-1">
+                <p className="font-semibold">
+                  This will replace ALL current D1 data with this snapshot:
+                </p>
+                <p>
+                  {formatDateTimeIN(restoreTarget.uploaded)} ·{' '}
+                  {restoreTarget.totalRows.toLocaleString('en-IN')} rows ·{' '}
+                  {formatBytes(restoreTarget.size)}
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2 rounded-xl border border-[#E6DDD0] bg-white p-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={keepOwnerPassword}
+                  onChange={(e) => setKeepOwnerPassword(e.target.checked)}
+                  className="mt-0.5 rounded accent-[#C65D3B]"
+                />
+                <span>
+                  <strong className="block text-[#3B2314]">Keep my current Owner password</strong>
+                  <span className="text-[#7C6A5C]">
+                    Leave unchecked to restore the original Owner password from the backup. Your
+                    current browser session stays signed in either way.
+                  </span>
+                </span>
+              </label>
+
+              <div>
+                <label className="block font-semibold text-[#5B3A26] mb-1">
+                  Type <span className="font-mono text-rose-600">RESTORE</span> to confirm
+                </label>
+                <input
+                  type="text"
+                  value={restoreConfirmText}
+                  onChange={(e) => setRestoreConfirmText(e.target.value)}
+                  placeholder="RESTORE"
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2 text-sm font-mono"
+                />
+              </div>
+
+              {restoreError && <p className="text-rose-600 font-medium">{restoreError}</p>}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setRestoreTarget(null)}
+                  disabled={restoreBackup.isPending}
+                  className="flex-1 rounded-xl border border-[#E6DDD0] bg-white hover:bg-[#F1ECE3] text-[#3B2314] py-2.5 text-sm font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={restoreBackup.isPending || restoreConfirmText.trim() !== 'RESTORE'}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white py-2.5 text-sm font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {restoreBackup.isPending && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Restore Now
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       )}
     </div>
   );

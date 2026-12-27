@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
 import { requireAuth, requireSuperadmin } from '../middleware/auth';
-import { runBackupToR2 } from '../lib/backup';
+import { RestoreError, restoreBackupFromR2, runBackupToR2 } from '../lib/backup';
 
 const backups = new Hono<AppEnv>();
 
@@ -83,6 +83,38 @@ backups.get('/download', async (c) => {
   );
   headers.set('cache-control', 'no-store');
   return new Response(obj.body, { status: 200, headers });
+});
+
+backups.post('/restore', async (c) => {
+  let body: { key?: unknown; confirm?: unknown; keepCurrentOwnerPassword?: unknown } = {};
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const key = typeof body.key === 'string' ? body.key.trim() : '';
+  const confirm = typeof body.confirm === 'string' ? body.confirm.trim() : '';
+  const keepCurrentOwnerPassword = Boolean(body.keepCurrentOwnerPassword);
+
+  if (!key.startsWith('backups/') || key.includes('..')) {
+    return c.json({ error: 'Invalid backup key' }, 400);
+  }
+  if (confirm !== 'RESTORE') {
+    return c.json({ error: 'Type RESTORE to confirm database restore' }, 400);
+  }
+
+  try {
+    const result = await restoreBackupFromR2(c.env, key, c.get('user'), c.get('sessionId'), {
+      keepCurrentOwnerPassword,
+    });
+    return c.json({ restore: result }, 200);
+  } catch (err) {
+    if (err instanceof RestoreError) {
+      return c.json({ error: err.message }, err.status as 400 | 404);
+    }
+    throw err;
+  }
 });
 
 export default backups;

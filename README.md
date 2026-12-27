@@ -41,6 +41,24 @@ npx wrangler deploy
 
 Open the deployed HTTPS URL to complete `/setup` and install the PWA.
 
+## Reset Owner Password
+
+If you forget the 32-character Owner code, generate and apply a new one locally via Wrangler:
+
+```bash
+# Dry run — generate a new 32-char code and print commands
+npm run owner:reset-code
+
+# Apply directly to local or remote (production) D1
+npm run owner:reset-code -- --apply-local
+npm run owner:reset-code -- --apply-remote
+
+# Optional: use your own 32-char code and/or keep active Owner sessions
+npm run owner:reset-code -- --apply-remote --code=<32-char-code> --keep-sessions
+```
+
+Save the printed 32-character code in your password manager. Active Owner sessions are revoked by default.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

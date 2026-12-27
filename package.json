@@ -11,7 +11,8 @@
     "build": "vite build",
     "db:migrate:local": "npx wrangler d1 migrations apply tlt-billing --local",
     "db:import:ninja:local": "npx tsx scripts/migrate-ninja.ts --apply-local",
-    "db:verify:local": "npx tsx scripts/verify-migration.ts"
+    "db:verify:local": "npx tsx scripts/verify-migration.ts",
+    "owner:reset-code": "tsx scripts/reset-owner-code.ts"
   },
   "dependencies": {
     "@hono/zod-validator": "^0.4.3",

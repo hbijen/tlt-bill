@@ -909,6 +909,32 @@ export function useRunBackupMutation() {
   });
 }
 
+export function useRestoreBackupMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      key: string;
+      confirm: 'RESTORE';
+      keepCurrentOwnerPassword: boolean;
+    }) =>
+      apiFetch<{
+        restore: {
+          key: string;
+          totalRows: number;
+          counts: Record<string, number>;
+          keptCurrentOwnerPassword: boolean;
+          restoredOwnerLabel: string;
+        };
+      }>('/api/backups/restore', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+    },
+  });
+}
+
 export function useUpdateExpenseMutation() {
   const qc = useQueryClient();
   return useMutation({
