@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tlt-billing-static-v4';
+const CACHE_NAME = 'tlt-billing-static-v5';
 const PRECACHE_URLS = [
   '/icons/icon-192.png',
   '/icons/apple-touch-icon.png',
@@ -36,11 +36,12 @@ self.addEventListener('fetch', (event) => {
 
   const p = url.pathname;
   const isVersionedLogo = p === '/p/logo' && url.searchParams.has('v');
+  const isVersionedIcon = p.startsWith('/p/icon/') && url.searchParams.has('v');
 
   // Never intercept API calls, unversioned /p/ routes, or Vite dev internals
   if (
     p.startsWith('/api/') ||
-    (p.startsWith('/p/') && !isVersionedLogo) ||
+    (p.startsWith('/p/') && !isVersionedLogo && !isVersionedIcon) ||
     p.startsWith('/@') ||
     p.startsWith('/src/') ||
     p.startsWith('/node_modules/')
@@ -64,13 +65,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for static assets & versioned logo (zero background refetch requests)
+  // Cache-first for static assets & versioned logo/icons (zero background refetch requests)
   if (
     isVersionedLogo ||
+    isVersionedIcon ||
     p.startsWith('/icons/') ||
-    p.startsWith('/assets/') ||
-    p === '/logo.png' ||
-    p === '/logo-qr.png'
+    p.startsWith('/assets/')
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {

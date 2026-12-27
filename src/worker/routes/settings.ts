@@ -5,6 +5,11 @@ import type { AppEnv } from '../types';
 import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
 import { logAudit } from '../lib/audit';
 import { validateRasterImage } from '../lib/upload';
+import {
+  allPwaIconR2Keys,
+  pwaIconR2Key,
+  type PwaIconVariant,
+} from '../lib/brandingIcons';
 
 const settingsRoutes = new Hono<AppEnv>();
 
@@ -86,6 +91,14 @@ settingsRoutes.put('/logo', requireAdminOrSuperadmin, async (c) => {
   const reqContentType = (c.req.header('content-type') || '').toLowerCase();
   let logoBuf: ArrayBuffer;
   let qrLogoBuf: ArrayBuffer | null = null;
+  const pwaIconBufs: Partial<Record<PwaIconVariant, ArrayBuffer>> = {};
+
+  const ICON_FIELD_MAP: { field: string; variant: PwaIconVariant }[] = [
+    { field: 'icon180', variant: '180' },
+    { field: 'icon192', variant: '192' },
+    { field: 'icon512', variant: '512' },
+    { field: 'icon512Maskable', variant: '512-maskable' },
+  ];
 
   if (reqContentType.includes('multipart/form-data')) {
     const formData = await c.req.formData();
@@ -100,6 +113,21 @@ settingsRoutes.put('/logo', requireAdminOrSuperadmin, async (c) => {
       qrLogoBuf = await qrEntry.arrayBuffer();
       if (qrLogoBuf.byteLength > 64 * 1024) {
         return c.json({ error: 'Minimized QR logo must be 64 KB or smaller' }, 400);
+      }
+    }
+
+    for (const { field, variant } of ICON_FIELD_MAP) {
+      const entry = formData.get(field);
+      if (entry instanceof File && entry.size > 0) {
+        if (entry.size > 512 * 1024) {
+          return c.json({ error: `PWA icon "${field}" must be 512 KB or smaller` }, 400);
+        }
+        const buf = await entry.arrayBuffer();
+        const detected = validateRasterImage(buf);
+        if (!detected || detected.contentType !== 'image/png') {
+          return c.json({ error: `PWA icon "${field}" must be a valid PNG image` }, 400);
+        }
+        pwaIconBufs[variant] = buf;
       }
     }
   } else {
@@ -150,6 +178,15 @@ settingsRoutes.put('/logo', requireAdminOrSuperadmin, async (c) => {
     });
   }
 
+  for (const [variant, buf] of Object.entries(pwaIconBufs) as [PwaIconVariant, ArrayBuffer][]) {
+    await c.env.STORAGE.put(pwaIconR2Key(logoKey, variant), buf, {
+      httpMetadata: {
+        contentType: 'image/png',
+        cacheControl: 'public, max-age=31536000, immutable',
+      },
+    });
+  }
+
   const now = new Date().toISOString();
   const updated = qrLogoKey
     ? await c.env.DB.prepare(
@@ -164,7 +201,9 @@ settingsRoutes.put('/logo', requireAdminOrSuperadmin, async (c) => {
         .first();
 
   const keysToDelete: string[] = [];
-  if (prev?.logo_r2_key && prev.logo_r2_key !== logoKey) keysToDelete.push(prev.logo_r2_key);
+  if (prev?.logo_r2_key && prev.logo_r2_key !== logoKey) {
+    keysToDelete.push(prev.logo_r2_key, ...allPwaIconR2Keys(prev.logo_r2_key));
+  }
   if (qrLogoKey && prev?.qr_logo_r2_key && prev.qr_logo_r2_key !== qrLogoKey) {
     keysToDelete.push(prev.qr_logo_r2_key);
   }
@@ -298,9 +337,9 @@ settingsRoutes.delete('/logo', requireAdminOrSuperadmin, async (c) => {
       .first();
     if (prev?.logo_r2_key) {
       try {
-        await c.env.STORAGE.delete(prev.logo_r2_key);
+        await c.env.STORAGE.delete([prev.logo_r2_key, ...allPwaIconR2Keys(prev.logo_r2_key)]);
       } catch {
-        // Best-effort cleanup of removed business logo
+        // Best-effort cleanup of removed business logo & PWA icons
       }
     }
     await logAudit(c.env.DB, c.get('user'), {

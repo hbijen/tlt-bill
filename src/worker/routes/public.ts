@@ -1,5 +1,10 @@
 import { Hono } from 'hono';
 import type { AppEnv } from '../types';
+import {
+  isPwaIconVariant,
+  PWA_ICON_FALLBACK_PATH,
+  pwaIconR2Key,
+} from '../lib/brandingIcons';
 
 const pub = new Hono<AppEnv>();
 
@@ -161,13 +166,52 @@ pub.get('/logo', async (c) => {
   });
 });
 
+pub.get('/icon/:variant', async (c) => {
+  const variant = c.req.param('variant');
+  if (!isPwaIconVariant(variant)) {
+    return c.text('Not found', 404);
+  }
+  const isVersioned = Boolean(c.req.query('v'));
+  const settings = await c.env.DB.prepare(
+    `SELECT logo_r2_key FROM settings WHERE id = 1`
+  ).first<{ logo_r2_key: string | null }>();
+
+  if (settings?.logo_r2_key) {
+    const obj = await c.env.STORAGE.get(pwaIconR2Key(settings.logo_r2_key, variant));
+    if (obj) {
+      const headers = new Headers();
+      obj.writeHttpMetadata(headers);
+      if (!headers.get('content-type')) headers.set('content-type', 'image/png');
+      headers.set('x-content-type-options', 'nosniff');
+      headers.set('content-security-policy', "default-src 'none'; sandbox");
+      headers.set(
+        'cache-control',
+        isVersioned ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'
+      );
+      return new Response(obj.body, { status: 200, headers });
+    }
+  }
+
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: PWA_ICON_FALLBACK_PATH[variant],
+      'cache-control': 'no-cache',
+    },
+  });
+});
+
 pub.get('/manifest.webmanifest', async (c) => {
   const row = await c.env.DB.prepare(
-    `SELECT app_name, business_name FROM settings WHERE id = 1`
-  ).first<{ app_name: string | null; business_name: string | null }>();
+    `SELECT app_name, business_name, logo_r2_key FROM settings WHERE id = 1`
+  ).first<{ app_name: string | null; business_name: string | null; logo_r2_key: string | null }>();
 
   const appName = (row?.app_name || row?.business_name || 'Billing').trim();
   const businessName = (row?.business_name || appName).trim();
+  const v = row?.logo_r2_key ? encodeURIComponent(row.logo_r2_key) : null;
+  const icon192 = v ? `/p/icon/192?v=${v}` : '/icons/icon-192.png';
+  const icon512 = v ? `/p/icon/512?v=${v}` : '/icons/icon-512.png';
+  const icon512Maskable = v ? `/p/icon/512-maskable?v=${v}` : '/icons/icon-512-maskable.png';
 
   const manifest = {
     name: appName,
@@ -181,10 +225,10 @@ pub.get('/manifest.webmanifest', async (c) => {
     background_color: '#FAF7F2',
     theme_color: '#3B2314',
     icons: [
-      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
       {
-        src: '/icons/icon-512-maskable.png',
+        src: icon512Maskable,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',
@@ -195,19 +239,19 @@ pub.get('/manifest.webmanifest', async (c) => {
         name: 'New Bill',
         short_name: 'New Bill',
         url: '/invoices/new',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: icon192, sizes: '192x192', type: 'image/png' }],
       },
       {
         name: 'Expenses',
         short_name: 'Expenses',
         url: '/expenses',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: icon192, sizes: '192x192', type: 'image/png' }],
       },
       {
         name: 'Reports',
         short_name: 'Reports',
         url: '/reports',
-        icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }],
+        icons: [{ src: icon192, sizes: '192x192', type: 'image/png' }],
       },
     ],
   };
@@ -216,7 +260,7 @@ pub.get('/manifest.webmanifest', async (c) => {
     status: 200,
     headers: {
       'content-type': 'application/manifest+json; charset=utf-8',
-      'cache-control': 'public, max-age=3600',
+      'cache-control': 'public, max-age=300',
       'x-content-type-options': 'nosniff',
     },
   });

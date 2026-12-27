@@ -508,8 +508,8 @@ export function SettingsPage({ user }: { user: AuthUser }) {
                 </div>
                 {canEditBusiness && (
                   <p className="text-[10px] text-[#7C6A5C]">
-                    Tap a logo to change it, or × to remove. QR logo is automatically resized to
-                    64×64.
+                    Tap a logo to change it, or × to remove. Uploading a business logo also creates
+                    app icons and a 64×64 QR logo (you can override or remove the QR logo anytime).
                   </p>
                 )}
                 {logoError && <p className="text-xs text-rose-600">{logoError}</p>}

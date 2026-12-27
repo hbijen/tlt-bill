@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiUploadBinary, apiUploadForm, clearPinToken, setPinToken } from '../lib/api';
-import { createMinimizedQrLogo } from '../lib/imageResize';
+import { createMinimizedQrLogo, createPwaIcons } from '../lib/imageResize';
 import type {
   AuditLogEntry,
   AuthUser,
@@ -290,6 +290,22 @@ export function useUploadLogoMutation() {
     mutationFn: async (file: File) => {
       const fd = new FormData();
       fd.append('logo', file, file.name || 'logo.png');
+      try {
+        const icons = await createPwaIcons(file);
+        fd.append('icon180', icons.icon180, 'icon-180.png');
+        fd.append('icon192', icons.icon192, 'icon-192.png');
+        fd.append('icon512', icons.icon512, 'icon-512.png');
+        fd.append('icon512Maskable', icons.icon512Maskable, 'icon-512-maskable.png');
+      } catch {
+        // Fallback: upload main logo only if canvas icon generation fails
+      }
+      try {
+        const qrBlob = await createMinimizedQrLogo(file, 64);
+        const qrName = qrBlob.type === 'image/webp' ? 'logo-qr.webp' : 'logo-qr.png';
+        fd.append('qrLogo', qrBlob, qrName);
+      } catch {
+        // Fallback: skip QR logo if canvas resize fails
+      }
       return apiUploadForm('/api/settings/logo', fd, 'PUT');
     },
     onSuccess: () => {
