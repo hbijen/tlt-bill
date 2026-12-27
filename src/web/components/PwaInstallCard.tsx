@@ -16,7 +16,7 @@ export function PwaInstallCard({ variant = 'banner' }: { variant?: 'banner' | 's
       return (
         <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center gap-3 text-xs text-emerald-800">
           <Smartphone className="w-5 h-5 shrink-0 text-emerald-700" />
-          <p className="font-semibold">TLT Billing is installed on this device.</p>
+          <p className="font-semibold">TLT Bill is installed on this device.</p>
         </div>
       );
     }
@@ -38,11 +38,11 @@ export function PwaInstallCard({ variant = 'banner' }: { variant?: 'banner' | 's
         <div className="flex items-center gap-3 min-w-0">
           <img
             src="/icons/icon-192.png"
-            alt="TLT Billing"
+            alt="TLT Bill"
             className="w-10 h-10 rounded-xl border border-[#E6DDD0] shrink-0"
           />
           <div className="min-w-0">
-            <p className="text-sm font-bold text-[#3B2314] truncate">Install TLT Billing</p>
+            <p className="text-sm font-bold text-[#3B2314] truncate">Install TLT Bill</p>
             {canPromptInstall ? (
               <p className="text-xs text-[#7C6A5C]">Add to your home screen for 1-tap access.</p>
             ) : (
@@ -83,7 +83,7 @@ export function PwaInstallCard({ variant = 'banner' }: { variant?: 'banner' | 's
       <div className="flex items-center gap-3">
         <img
           src="/icons/icon-192.png"
-          alt="TLT Billing"
+          alt="TLT Bill"
           className="w-11 h-11 rounded-xl border border-[#E6DDD0]"
         />
         <div>
@@ -91,7 +91,7 @@ export function PwaInstallCard({ variant = 'banner' }: { variant?: 'banner' | 's
             Install App (Android &amp; iPhone)
           </h2>
           <p className="text-xs text-[#7C6A5C]">
-            Use TLT Billing full-screen from your phone home screen
+            Use TLT Bill full-screen from your phone home screen
           </p>
         </div>
       </div>
@@ -102,7 +102,7 @@ export function PwaInstallCard({ variant = 'banner' }: { variant?: 'banner' | 's
           onClick={() => promptInstall()}
           className="inline-flex items-center gap-2 rounded-xl bg-[#C65D3B] hover:bg-[#A94B2D] text-white px-4 py-2.5 text-sm font-semibold cursor-pointer"
         >
-          <Download className="w-4 h-4" /> Install TLT Billing
+          <Download className="w-4 h-4" /> Install TLT Bill
         </button>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#5B3A26]">

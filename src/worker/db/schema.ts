@@ -48,6 +48,10 @@ export const users = sqliteTable('users', {
   label: text('label').notNull(),
   role: text('role').notNull(), // 'superadmin' | 'admin' | 'staff'
   code_hash: text('code_hash'),
+  pin_hash: text('pin_hash'),
+  pin_failed_attempts: integer('pin_failed_attempts').notNull().default(0),
+  pin_locked_until: text('pin_locked_until'),
+  is_active: integer('is_active').notNull().default(1),
   created_at: text('created_at').notNull(),
 });
 
@@ -60,6 +64,7 @@ export const inviteCodes = sqliteTable('invite_codes', {
   created_by: text('created_by')
     .notNull()
     .references(() => users.id),
+  target_user_id: text('target_user_id').references(() => users.id),
   expires_at: text('expires_at'),
   used_at: text('used_at'),
   used_by_session_id: text('used_by_session_id'),
@@ -72,6 +77,7 @@ export const sessions = sqliteTable('sessions', {
     .notNull()
     .references(() => users.id),
   token_hash: text('token_hash').notNull().unique(),
+  pin_unlock_hash: text('pin_unlock_hash'),
   label: text('label').notNull(),
   user_agent: text('user_agent'),
   created_at: text('created_at').notNull(),

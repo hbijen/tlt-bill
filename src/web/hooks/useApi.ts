@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, apiUploadBinary } from '../lib/api';
+import { apiFetch, apiUploadBinary, clearPinToken, setPinToken } from '../lib/api';
 import type {
   AuthUser,
   Client,
@@ -10,6 +10,7 @@ import type {
   Invoice,
   LedgerEntry,
   LineItem,
+  ManagedUser,
   Payment,
   Product,
   Quote,
@@ -18,13 +19,18 @@ import type {
   Settings,
 } from '../lib/types';
 
+export type PinState = 'not_required' | 'setup_required' | 'pin_required' | 'unlocked' | null;
+
 export function useAuthStatus() {
   return useQuery({
     queryKey: ['auth', 'status'],
     queryFn: () =>
-      apiFetch<{ needsSetup: boolean; authenticated: boolean; user: AuthUser | null }>(
-        '/api/auth/status'
-      ),
+      apiFetch<{
+        needsSetup: boolean;
+        authenticated: boolean;
+        user: AuthUser | null;
+        pinState: PinState;
+      }>('/api/auth/status'),
     staleTime: 60_000,
     retry: false,
   });
@@ -63,9 +69,60 @@ export function useLogoutMutation() {
   return useMutation({
     mutationFn: () => apiFetch('/api/auth/logout', { method: 'POST' }),
     onSuccess: () => {
+      clearPinToken();
       qc.clear();
       qc.invalidateQueries({ queryKey: ['auth'] });
     },
+  });
+}
+
+export function useSetupPinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pin: string) =>
+      apiFetch<{ ok: boolean; unlockToken: string; pinState: PinState }>('/api/auth/pin/setup', {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      }),
+    onSuccess: (res) => {
+      if (res.unlockToken) setPinToken(res.unlockToken);
+      qc.invalidateQueries({ queryKey: ['auth'] });
+    },
+  });
+}
+
+export function useVerifyPinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (pin: string) =>
+      apiFetch<{ ok: boolean; unlockToken?: string; pinState: PinState }>('/api/auth/pin/verify', {
+        method: 'POST',
+        body: JSON.stringify({ pin }),
+      }),
+    onSuccess: (res) => {
+      if (res.unlockToken) setPinToken(res.unlockToken);
+      qc.invalidateQueries({ queryKey: ['auth'] });
+    },
+  });
+}
+
+export function useLockPinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch('/api/auth/pin/lock', { method: 'POST' }),
+    onSuccess: () => {
+      clearPinToken();
+      qc.invalidateQueries({ queryKey: ['auth'] });
+    },
+  });
+}
+
+export function useResetSessionPinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/auth/sessions/${id}/reset-pin`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['auth', 'sessions'] }),
   });
 }
 
@@ -96,11 +153,84 @@ export function useRevokeInviteMutation() {
   });
 }
 
-export function useSessions() {
+export function useSessions(enabled = true) {
   return useQuery({
     queryKey: ['auth', 'sessions'],
+    enabled,
     queryFn: () =>
       apiFetch<{ currentSessionId: string; sessions: SessionRecord[] }>('/api/auth/sessions'),
+  });
+}
+
+export function useManagedUsers(enabled = true) {
+  return useQuery({
+    queryKey: ['auth', 'users'],
+    enabled,
+    queryFn: () => apiFetch<{ users: ManagedUser[] }>('/api/auth/users'),
+  });
+}
+
+export function useCreateUserMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { label: string; role: 'admin' | 'staff'; expiresInDays: number | null }) =>
+      apiFetch<{ user: ManagedUser; code: string; codeHint: string; expiresAt: string | null }>(
+        '/api/auth/users',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['auth', 'users'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'invites'] });
+    },
+  });
+}
+
+export function useRegenerateUserCodeMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { id: string; expiresInDays?: number | null }) =>
+      apiFetch<{
+        user: { id: string; label: string; role: string };
+        code: string;
+        codeHint: string;
+        expiresAt: string | null;
+      }>(`/api/auth/users/${payload.id}/regenerate-code`, {
+        method: 'POST',
+        body: JSON.stringify({ expiresInDays: payload.expiresInDays ?? 30 }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['auth', 'users'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'invites'] });
+    },
+  });
+}
+
+export function useResetUserPinMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/auth/users/${id}/reset-pin`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['auth', 'users'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
+    },
+  });
+}
+
+export function useUpdateUserMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: { id: string; label?: string; is_active?: boolean }) =>
+      apiFetch(`/api/auth/users/${payload.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['auth', 'users'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
+    },
   });
 }
 

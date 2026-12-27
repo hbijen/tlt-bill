@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
+  "license": "MIT",
   "scripts": {
     "dev": "concurrently -k \"npx wrangler dev --local --port 8787\" \"vite\"",
     "dev:worker": "npx wrangler dev --local --port 8787",

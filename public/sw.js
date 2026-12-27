@@ -1,6 +1,5 @@
-const CACHE_NAME = 'tlt-billing-static-v1';
+const CACHE_NAME = 'tlt-billing-static-v2';
 const PRECACHE_URLS = [
-  '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/apple-touch-icon.png',
 ];
@@ -63,12 +62,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Stale-while-revalidate for static assets (icons, manifest, built assets, logo)
+  // Stale-while-revalidate for static assets (never cache manifest so name/icon updates apply immediately)
   if (
     p.startsWith('/icons/') ||
     p.startsWith('/assets/') ||
-    p === '/logo.png' ||
-    p === '/manifest.webmanifest'
+    p === '/logo.png'
   ) {
     event.respondWith(
       caches.match(request).then((cached) => {

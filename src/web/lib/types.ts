@@ -211,6 +211,19 @@ export interface SessionRecord {
   revoked_at: string | null;
   user_label: string;
   user_role: string;
+  has_pin?: number;
+}
+
+export interface ManagedUser {
+  id: string;
+  label: string;
+  role: 'admin' | 'staff';
+  is_active: number;
+  has_pin: number;
+  active_sessions: number;
+  last_active_at: string | null;
+  pending_code_hint: string | null;
+  created_at: string;
 }
 
 export interface Expense {

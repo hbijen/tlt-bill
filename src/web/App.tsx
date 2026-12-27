@@ -1,25 +1,64 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { useAuthStatus } from './hooks/useApi';
 import { Layout } from './components/Layout';
-import { SetupPage } from './pages/SetupPage';
-import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { InvoicesPage } from './pages/InvoicesPage';
-import { InvoiceFormPage } from './pages/InvoiceFormPage';
-import { InvoiceDetailPage } from './pages/InvoiceDetailPage';
-import { QuotesPage } from './pages/QuotesPage';
-import { QuoteFormPage } from './pages/QuoteFormPage';
-import { QuoteDetailPage } from './pages/QuoteDetailPage';
-import { PaymentsPage } from './pages/PaymentsPage';
-import { PaymentDetailPage } from './pages/PaymentDetailPage';
-import { ExpensesPage } from './pages/ExpensesPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { ClientsPage } from './pages/ClientsPage';
-import { ClientDetailPage } from './pages/ClientDetailPage';
-import { ProductsPage } from './pages/ProductsPage';
-import { SettingsPage } from './pages/SettingsPage';
+
+const SetupPage = lazy(() => import('./pages/SetupPage').then((m) => ({ default: m.SetupPage })));
+const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const PinGatePage = lazy(() => import('./pages/PinGatePage').then((m) => ({ default: m.PinGatePage })));
+const DashboardPage = lazy(() =>
+  import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const InvoicesPage = lazy(() =>
+  import('./pages/InvoicesPage').then((m) => ({ default: m.InvoicesPage }))
+);
+const InvoiceFormPage = lazy(() =>
+  import('./pages/InvoiceFormPage').then((m) => ({ default: m.InvoiceFormPage }))
+);
+const InvoiceDetailPage = lazy(() =>
+  import('./pages/InvoiceDetailPage').then((m) => ({ default: m.InvoiceDetailPage }))
+);
+const QuotesPage = lazy(() => import('./pages/QuotesPage').then((m) => ({ default: m.QuotesPage })));
+const QuoteFormPage = lazy(() =>
+  import('./pages/QuoteFormPage').then((m) => ({ default: m.QuoteFormPage }))
+);
+const QuoteDetailPage = lazy(() =>
+  import('./pages/QuoteDetailPage').then((m) => ({ default: m.QuoteDetailPage }))
+);
+const PaymentsPage = lazy(() =>
+  import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage }))
+);
+const PaymentDetailPage = lazy(() =>
+  import('./pages/PaymentDetailPage').then((m) => ({ default: m.PaymentDetailPage }))
+);
+const ExpensesPage = lazy(() =>
+  import('./pages/ExpensesPage').then((m) => ({ default: m.ExpensesPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const ClientsPage = lazy(() =>
+  import('./pages/ClientsPage').then((m) => ({ default: m.ClientsPage }))
+);
+const ClientDetailPage = lazy(() =>
+  import('./pages/ClientDetailPage').then((m) => ({ default: m.ClientDetailPage }))
+);
+const ProductsPage = lazy(() =>
+  import('./pages/ProductsPage').then((m) => ({ default: m.ProductsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+
+function PageLoader() {
+  return (
+    <div className="min-h-[40vh] flex items-center justify-center text-[#7C6A5C] gap-2">
+      <Loader2 className="w-5 h-5 animate-spin text-[#C65D3B]" />
+      <span className="text-sm font-medium">Loading...</span>
+    </div>
+  );
+}
 
 export function App() {
   const { data, isLoading } = useAuthStatus();
@@ -36,10 +75,12 @@ export function App() {
   if (data?.needsSetup) {
     return (
       <BrowserRouter>
-        <Routes>
-          <Route path="/setup" element={<SetupPage />} />
-          <Route path="*" element={<Navigate to="/setup" replace />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/setup" element={<SetupPage />} />
+            <Route path="*" element={<Navigate to="/setup" replace />} />
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     );
   }
@@ -47,38 +88,58 @@ export function App() {
   if (!data?.authenticated || !data.user) {
     return (
       <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
+        <Suspense fallback={<PageLoader />}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="*" element={<Navigate to="/login" replace />} />
+          </Routes>
+        </Suspense>
       </BrowserRouter>
+    );
+  }
+
+  if (data.pinState === 'setup_required') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <PinGatePage mode="setup" user={data.user} />
+      </Suspense>
+    );
+  }
+
+  if (data.pinState === 'pin_required') {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <PinGatePage mode="verify" user={data.user} />
+      </Suspense>
     );
   }
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<Layout user={data.user} />}>
-          <Route path="/" element={<DashboardPage />} />
-          <Route path="/invoices" element={<InvoicesPage />} />
-          <Route path="/invoices/new" element={<InvoiceFormPage />} />
-          <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
-          <Route path="/invoices/:id/edit" element={<InvoiceFormPage />} />
-          <Route path="/quotes" element={<QuotesPage />} />
-          <Route path="/quotes/new" element={<QuoteFormPage />} />
-          <Route path="/quotes/:id" element={<QuoteDetailPage />} />
-          <Route path="/quotes/:id/edit" element={<QuoteFormPage />} />
-          <Route path="/payments" element={<PaymentsPage />} />
-          <Route path="/payments/:id" element={<PaymentDetailPage />} />
-          <Route path="/expenses" element={<ExpensesPage />} />
-          <Route path="/reports" element={<ReportsPage />} />
-          <Route path="/clients" element={<ClientsPage />} />
-          <Route path="/clients/:id" element={<ClientDetailPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/settings" element={<SettingsPage user={data.user} />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route element={<Layout user={data.user} />}>
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/invoices" element={<InvoicesPage />} />
+            <Route path="/invoices/new" element={<InvoiceFormPage />} />
+            <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+            <Route path="/invoices/:id/edit" element={<InvoiceFormPage />} />
+            <Route path="/quotes" element={<QuotesPage />} />
+            <Route path="/quotes/new" element={<QuoteFormPage />} />
+            <Route path="/quotes/:id" element={<QuoteDetailPage />} />
+            <Route path="/quotes/:id/edit" element={<QuoteFormPage />} />
+            <Route path="/payments" element={<PaymentsPage />} />
+            <Route path="/payments/:id" element={<PaymentDetailPage />} />
+            <Route path="/expenses" element={<ExpensesPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/clients/:id" element={<ClientDetailPage />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/settings" element={<SettingsPage user={data.user} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

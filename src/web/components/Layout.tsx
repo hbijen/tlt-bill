@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   Home,
+  Lock,
   LogOut,
   MoreHorizontal,
   Plus,
@@ -16,7 +17,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useLogoutMutation } from '../hooks/useApi';
+import { useLockPinMutation, useLogoutMutation } from '../hooks/useApi';
 import { PwaInstallCard } from './PwaInstallCard';
 import type { AuthUser } from '../lib/types';
 
@@ -41,6 +42,7 @@ export function Layout({ user }: { user: AuthUser }) {
   const navigate = useNavigate();
   const location = useLocation();
   const logout = useLogoutMutation();
+  const lockPin = useLockPinMutation();
 
   const isOnMoreRoute = MORE_PATHS.some(
     (p) => location.pathname === p || location.pathname.startsWith(p + '/')
@@ -159,13 +161,24 @@ export function Layout({ user }: { user: AuthUser }) {
             <p className="text-xs font-semibold truncate">{user.label}</p>
             <p className="text-[10px] uppercase tracking-wider text-[#D6BFA8]">{user.role}</p>
           </div>
-          <button
-            onClick={handleLogout}
-            className="rounded-lg p-2 text-[#E6D5C3] hover:bg-white/10 hover:text-white cursor-pointer"
-            title="Sign out"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {user.role !== 'superadmin' && (
+              <button
+                onClick={() => lockPin.mutate()}
+                className="rounded-lg p-2 text-[#E6D5C3] hover:bg-white/10 hover:text-white cursor-pointer"
+                title="Lock with PIN"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              onClick={handleLogout}
+              className="rounded-lg p-2 text-[#E6D5C3] hover:bg-white/10 hover:text-white cursor-pointer"
+              title="Sign out"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -189,6 +202,15 @@ export function Layout({ user }: { user: AuthUser }) {
           >
             <Plus className="w-3.5 h-3.5" /> Bill
           </button>
+          {user.role !== 'superadmin' && (
+            <button
+              onClick={() => lockPin.mutate()}
+              className="rounded-lg p-1.5 text-[#E6D5C3] hover:bg-white/10 cursor-pointer"
+              title="Lock with PIN"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+          )}
           <button
             onClick={handleLogout}
             className="rounded-lg p-1.5 text-[#E6D5C3] hover:bg-white/10 cursor-pointer"
