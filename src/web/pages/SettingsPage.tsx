@@ -4,15 +4,17 @@ import {
   Copy,
   DatabaseBackup,
   Download,
+  Edit3,
   History,
   KeyRound,
   Loader2,
+  Plus,
   RefreshCw,
   Save,
   Shield,
-  Upload,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { formatDateIN } from '../../shared/format';
 import {
@@ -27,9 +29,11 @@ import {
   useRunBackupMutation,
   useSessions,
   useSettings,
+  useDeleteLogoMutation,
   useUpdateSettingsMutation,
   useUpdateUserMutation,
   useUploadLogoMutation,
+  useUploadQrLogoMutation,
 } from '../hooks/useApi';
 import { PwaInstallCard } from '../components/PwaInstallCard';
 import type { AuthUser, Settings } from '../lib/types';
@@ -59,6 +63,9 @@ export function SettingsPage({ user }: { user: AuthUser }) {
   const { data, isLoading } = useSettings();
   const updateSettings = useUpdateSettingsMutation();
   const uploadLogo = useUploadLogoMutation();
+  const uploadQrLogo = useUploadQrLogoMutation();
+  const deleteLogo = useDeleteLogoMutation();
+  const [logoError, setLogoError] = useState<string | null>(null);
   const [form, setForm] = useState<Partial<Settings>>({});
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [tab, setTab] = useState<'business' | 'access' | 'activity' | 'backups'>('business');
@@ -96,6 +103,8 @@ export function SettingsPage({ user }: { user: AuthUser }) {
   const [retentionInput, setRetentionInput] = useState<string>('5');
   const [auditRetentionInput, setAuditRetentionInput] = useState<string>('6');
   const [auditMsg, setAuditMsg] = useState<string | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [editingUserLabel, setEditingUserLabel] = useState('');
 
   useEffect(() => {
     if (data?.settings) {
@@ -153,10 +162,43 @@ export function SettingsPage({ user }: { user: AuthUser }) {
 
   async function handleLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    await uploadLogo.mutateAsync(file);
-    setSavedMsg('Logo uploaded to R2');
-    setTimeout(() => setSavedMsg(null), 2500);
+    setLogoError(null);
+    try {
+      await uploadLogo.mutateAsync(file);
+      setSavedMsg('Business logo updated');
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (err: any) {
+      setLogoError(err?.message || 'Could not upload business logo');
+    }
+  }
+
+  async function handleQrLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError(null);
+    try {
+      await uploadQrLogo.mutateAsync(file);
+      setSavedMsg('QR logo updated');
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (err: any) {
+      setLogoError(err?.message || 'Could not upload QR logo');
+    }
+  }
+
+  async function handleRemoveLogo(target: 'logo' | 'qr') {
+    const promptText = target === 'qr' ? 'Remove QR logo?' : 'Remove business logo?';
+    if (!confirm(promptText)) return;
+    setLogoError(null);
+    try {
+      await deleteLogo.mutateAsync(target);
+      setSavedMsg(target === 'qr' ? 'QR logo removed' : 'Logo removed');
+      setTimeout(() => setSavedMsg(null), 2500);
+    } catch (err: any) {
+      setLogoError(err?.message || 'Could not remove logo');
+    }
   }
 
   async function handleCreateUser(e: React.FormEvent) {
@@ -185,6 +227,23 @@ export function SettingsPage({ user }: { user: AuthUser }) {
       setCopiedCode(false);
     } catch (err: any) {
       setAccessError(err?.message || 'Could not regenerate login code');
+    }
+  }
+
+  async function handleRenameUser(e: React.FormEvent, id: string) {
+    e.preventDefault();
+    setAccessError(null);
+    const trimmed = editingUserLabel.trim();
+    if (!trimmed) {
+      setAccessError('User name cannot be empty');
+      return;
+    }
+    try {
+      await updateUser.mutateAsync({ id, label: trimmed });
+      setEditingUserId(null);
+      setEditingUserLabel('');
+    } catch (err: any) {
+      setAccessError(err?.message || 'Could not rename user');
     }
   }
 
@@ -303,53 +362,157 @@ export function SettingsPage({ user }: { user: AuthUser }) {
           <PwaInstallCard variant="settings" />
           <form onSubmit={handleSaveBusiness} className="space-y-5">
             <section className="rounded-2xl bg-white border border-[#E6DDD0] p-5 space-y-4">
-              <div className="flex flex-wrap items-center gap-4">
-                <img
-                  src={
-                    form.logo_r2_key
-                      ? `/p/logo?v=${encodeURIComponent(form.logo_r2_key)}`
-                      : '/logo.png'
-                  }
-                  alt="Business Logo"
-                  className="w-16 h-16 rounded-2xl object-cover border border-[#E6DDD0] bg-[#FAF7F2]"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = '/logo.png';
-                  }}
-                />
-                <div className="flex flex-col items-center gap-0.5">
-                  <img
-                    src={
-                      form.qr_logo_r2_key
-                        ? `/p/logo?variant=qr&v=${encodeURIComponent(form.qr_logo_r2_key)}`
-                        : form.logo_r2_key
-                          ? `/p/logo?v=${encodeURIComponent(form.logo_r2_key)}`
-                          : '/logo-qr.png'
-                    }
-                    alt="QR Center Logo"
-                    className="w-10 h-10 rounded-lg object-contain border border-[#E6DDD0] bg-white p-0.5"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/logo-qr.png';
-                    }}
-                  />
-                  <span className="text-[10px] text-[#7C6A5C]">QR logo</span>
-                </div>
-                {isSuperadmin && (
-                  <div className="space-y-1">
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#E6DDD0] bg-[#FAF7F2] px-3.5 py-2 text-xs font-semibold text-[#3B2314] hover:bg-[#F1ECE3] cursor-pointer">
-                      <Upload className="w-4 h-4" />
-                      {uploadLogo.isPending ? 'Uploading...' : 'Upload Logo to R2'}
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleLogoChange}
-                        className="hidden"
-                      />
-                    </label>
-                    <p className="text-[10px] text-[#7C6A5C]">
-                      Automatically generates a minimized 64×64 QR center logo.
-                    </p>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-start gap-5">
+                  {/* Business Logo Tile */}
+                  <div className="flex flex-col items-center gap-1">
+                    {form.logo_r2_key ? (
+                      <div className="relative">
+                        <label
+                          className={`relative block w-16 h-16 rounded-2xl overflow-hidden border border-[#E6DDD0] bg-[#FAF7F2] ${
+                            canEditBusiness && !uploadLogo.isPending
+                              ? 'cursor-pointer hover:ring-2 hover:ring-[#C65D3B]/40 active:ring-2 active:ring-[#C65D3B]/50'
+                              : ''
+                          }`}
+                          title={canEditBusiness ? 'Tap to change business logo' : 'Business logo'}
+                        >
+                          <img
+                            src={`/p/logo?v=${encodeURIComponent(form.logo_r2_key)}`}
+                            alt="Business Logo"
+                            className="w-full h-full object-cover"
+                          />
+                          {uploadLogo.isPending && (
+                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            </span>
+                          )}
+                          {canEditBusiness && (
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleLogoChange}
+                              disabled={uploadLogo.isPending || deleteLogo.isPending}
+                              className="hidden"
+                            />
+                          )}
+                        </label>
+                        {canEditBusiness && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveLogo('logo')}
+                            disabled={uploadLogo.isPending || deleteLogo.isPending}
+                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#3B2314] hover:bg-rose-600 text-white shadow flex items-center justify-center cursor-pointer disabled:opacity-50"
+                            title="Remove business logo"
+                            aria-label="Remove business logo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    ) : canEditBusiness ? (
+                      <label className="w-16 h-16 rounded-2xl border-2 border-dashed border-[#D6CBB9] bg-[#FAF7F2] hover:bg-[#F1ECE3] flex flex-col items-center justify-center gap-0.5 text-[#5B3A26] cursor-pointer">
+                        {uploadLogo.isPending ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <Plus className="w-4 h-4" />
+                            <span className="text-[11px] font-semibold leading-none">Add</span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleLogoChange}
+                          disabled={uploadLogo.isPending}
+                          className="hidden"
+                        />
+                      </label>
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl border-2 border-dashed border-[#E6DDD0] bg-[#FAF7F2] flex items-center justify-center text-[10px] text-[#7C6A5C]">
+                        None
+                      </div>
+                    )}
+                    <span className="text-[10px] text-[#7C6A5C]">Business logo</span>
                   </div>
+
+                  {/* QR Logo Tile */}
+                  <div className="flex flex-col items-center gap-1">
+                    {form.qr_logo_r2_key ? (
+                      <div className="relative">
+                        <label
+                          className={`relative block w-16 h-16 rounded-2xl overflow-hidden border border-[#E6DDD0] bg-[#FAF7F2] p-1.5 ${
+                            canEditBusiness && !uploadQrLogo.isPending
+                              ? 'cursor-pointer hover:ring-2 hover:ring-[#C65D3B]/40 active:ring-2 active:ring-[#C65D3B]/50'
+                              : ''
+                          }`}
+                          title={canEditBusiness ? 'Tap to change QR logo' : 'QR center logo'}
+                        >
+                          <img
+                            src={`/p/logo?variant=qr&v=${encodeURIComponent(form.qr_logo_r2_key)}`}
+                            alt="QR Center Logo"
+                            className="w-full h-full object-contain"
+                          />
+                          {uploadQrLogo.isPending && (
+                            <span className="absolute inset-0 bg-black/35 flex items-center justify-center text-white">
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            </span>
+                          )}
+                          {canEditBusiness && (
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp"
+                              onChange={handleQrLogoChange}
+                              disabled={uploadQrLogo.isPending || deleteLogo.isPending}
+                              className="hidden"
+                            />
+                          )}
+                        </label>
+                        {canEditBusiness && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveLogo('qr')}
+                            disabled={uploadQrLogo.isPending || deleteLogo.isPending}
+                            className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#3B2314] hover:bg-rose-600 text-white shadow flex items-center justify-center cursor-pointer disabled:opacity-50"
+                            title="Remove QR logo"
+                            aria-label="Remove QR logo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    ) : canEditBusiness ? (
+                      <label className="w-16 h-16 rounded-2xl border-2 border-dashed border-[#D6CBB9] bg-[#FAF7F2] hover:bg-[#F1ECE3] flex flex-col items-center justify-center gap-0.5 text-[#5B3A26] cursor-pointer">
+                        {uploadQrLogo.isPending ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <Plus className="w-4 h-4" />
+                            <span className="text-[11px] font-semibold leading-none">Add</span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleQrLogoChange}
+                          disabled={uploadQrLogo.isPending}
+                          className="hidden"
+                        />
+                      </label>
+                    ) : (
+                      <div className="w-16 h-16 rounded-2xl border-2 border-dashed border-[#E6DDD0] bg-[#FAF7F2] flex items-center justify-center text-[10px] text-[#7C6A5C]">
+                        None
+                      </div>
+                    )}
+                    <span className="text-[10px] text-[#7C6A5C]">QR logo</span>
+                  </div>
+                </div>
+                {canEditBusiness && (
+                  <p className="text-[10px] text-[#7C6A5C]">
+                    Tap a logo to change it, or × to remove. QR logo is automatically resized to
+                    64×64.
+                  </p>
                 )}
+                {logoError && <p className="text-xs text-rose-600">{logoError}</p>}
               </div>
 
               <fieldset disabled={!canEditBusiness} className="grid grid-cols-1 sm:grid-cols-2 gap-3 disabled:opacity-75">
@@ -681,82 +844,142 @@ export function SettingsPage({ user }: { user: AuthUser }) {
               </p>
             ) : (
               <div className="divide-y divide-[#F1ECE3]">
-                {(usersData?.users ?? []).map((u) => (
-                  <div
-                    key={u.id}
-                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center flex-wrap gap-1.5">
-                        <span className="text-sm font-bold text-[#2A1A10]">{u.label}</span>
-                        <span className="text-[10px] uppercase font-semibold bg-[#FAF7F2] border border-[#E6DDD0] text-[#5B3A26] px-2 py-0.5 rounded-full">
-                          {u.role}
-                        </span>
-                        {!u.is_active ? (
-                          <span className="text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
-                            Disabled
-                          </span>
-                        ) : u.has_pin ? (
-                          <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
-                            PIN set
-                          </span>
+                {(usersData?.users ?? []).map((u) => {
+                  const canManage = isSuperadmin || u.role === 'staff';
+                  const canRename = canManage || u.id === user.id;
+                  const isEditing = editingUserId === u.id;
+                  return (
+                    <div
+                      key={u.id}
+                      className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                    >
+                      <div className="min-w-0 flex-1">
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => handleRenameUser(e, u.id)}
+                            className="flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              value={editingUserLabel}
+                              onChange={(e) => setEditingUserLabel(e.target.value)}
+                              maxLength={80}
+                              autoFocus
+                              className="flex-1 min-w-0 max-w-xs rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] px-2.5 py-1 text-sm"
+                              required
+                            />
+                            <button
+                              type="submit"
+                              disabled={updateUser.isPending}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#3B2314] text-white px-2.5 py-1 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                            >
+                              <Check className="w-3 h-3" /> Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingUserId(null);
+                                setEditingUserLabel('');
+                              }}
+                              className="rounded-lg border border-[#E6DDD0] p-1 text-[#7C6A5C] hover:bg-[#F1ECE3] cursor-pointer"
+                              aria-label="Cancel rename"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </form>
                         ) : (
-                          <span className="text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
-                            PIN pending
-                          </span>
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="text-sm font-bold text-[#2A1A10]">{u.label}</span>
+                            {u.id === user.id && (
+                              <span className="text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full">
+                                You
+                              </span>
+                            )}
+                            <span className="text-[10px] uppercase font-semibold bg-[#FAF7F2] border border-[#E6DDD0] text-[#5B3A26] px-2 py-0.5 rounded-full">
+                              {u.role}
+                            </span>
+                            {!u.is_active ? (
+                              <span className="text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
+                                Disabled
+                              </span>
+                            ) : u.has_pin ? (
+                              <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                PIN set
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full">
+                                PIN pending
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <p className="text-xs text-[#7C6A5C] mt-0.5">
+                          {u.active_sessions} active device{u.active_sessions === 1 ? '' : 's'}
+                          {u.last_active_at ? ` · Last active ${formatDateIN(u.last_active_at)}` : ''}
+                          {u.pending_code_hint ? ` · Unused code: ${u.pending_code_hint}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center flex-wrap gap-1.5 shrink-0">
+                        {canRename && !isEditing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAccessError(null);
+                              setEditingUserId(u.id);
+                              setEditingUserLabel(u.label);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] hover:bg-[#F1ECE3] text-[#3B2314] px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
+                          >
+                            <Edit3 className="w-3 h-3" /> Rename
+                          </button>
+                        )}
+                        {canManage && Boolean(u.is_active) && (
+                          <button
+                            onClick={() => handleRegenerate(u.id, u.label)}
+                            disabled={regenerateCode.isPending}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#3B2314] hover:bg-[#5B3A26] text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3 h-3" /> New Code
+                          </button>
+                        )}
+                        {canManage && Boolean(u.is_active) && Boolean(u.has_pin) && (
+                          <button
+                            onClick={() => {
+                              if (confirm(`Reset the 4-digit PIN for "${u.label}"?`)) {
+                                resetUserPin.mutate(u.id);
+                              }
+                            }}
+                            className="rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                          >
+                            Reset PIN
+                          </button>
+                        )}
+                        {canManage && (
+                          <button
+                            onClick={() => {
+                              const nextActive = !u.is_active;
+                              if (
+                                !nextActive &&
+                                !confirm(`Disable "${u.label}" and sign out all their devices?`)
+                              ) {
+                                return;
+                              }
+                              updateUser.mutate({ id: u.id, is_active: nextActive });
+                            }}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                              u.is_active
+                                ? 'border-rose-200 text-rose-600 hover:bg-rose-50'
+                                : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                            }`}
+                          >
+                            {u.is_active ? 'Disable' : 'Enable'}
+                          </button>
                         )}
                       </div>
-                      <p className="text-xs text-[#7C6A5C] mt-0.5">
-                        {u.active_sessions} active device{u.active_sessions === 1 ? '' : 's'}
-                        {u.last_active_at ? ` · Last active ${formatDateIN(u.last_active_at)}` : ''}
-                        {u.pending_code_hint ? ` · Unused code: ${u.pending_code_hint}` : ''}
-                      </p>
                     </div>
-
-                    <div className="flex items-center flex-wrap gap-1.5 shrink-0">
-                      {Boolean(u.is_active) && (
-                        <button
-                          onClick={() => handleRegenerate(u.id, u.label)}
-                          disabled={regenerateCode.isPending}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#3B2314] hover:bg-[#5B3A26] text-white px-2.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw className="w-3 h-3" /> New Code
-                        </button>
-                      )}
-                      {Boolean(u.is_active) && Boolean(u.has_pin) && (
-                        <button
-                          onClick={() => {
-                            if (confirm(`Reset the 4-digit PIN for "${u.label}"?`)) {
-                              resetUserPin.mutate(u.id);
-                            }
-                          }}
-                          className="rounded-lg border border-amber-200 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 cursor-pointer"
-                        >
-                          Reset PIN
-                        </button>
-                      )}
-                      <button
-                        onClick={() => {
-                          const nextActive = !u.is_active;
-                          if (
-                            !nextActive &&
-                            !confirm(`Disable "${u.label}" and sign out all their devices?`)
-                          ) {
-                            return;
-                          }
-                          updateUser.mutate({ id: u.id, is_active: nextActive });
-                        }}
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
-                          u.is_active
-                            ? 'border-rose-200 text-rose-600 hover:bg-rose-50'
-                            : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                        }`}
-                      >
-                        {u.is_active ? 'Disable' : 'Enable'}
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -785,7 +1008,8 @@ export function SettingsPage({ user }: { user: AuthUser }) {
                         {s.user_label} ({s.user_role}) · Last active {formatDateIN(s.last_used_at)}
                       </p>
                     </div>
-                    {s.id !== sessionsData?.currentSessionId && (
+                    {s.id !== sessionsData?.currentSessionId &&
+                      (isSuperadmin || s.user_role === 'staff') && (
                       <div className="flex items-center gap-1.5 shrink-0">
                         {s.user_role !== 'superadmin' && (
                           <button

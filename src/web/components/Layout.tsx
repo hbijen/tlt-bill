@@ -48,7 +48,8 @@ export function Layout({ user }: { user: AuthUser }) {
   const tagline = settingsData?.settings?.tagline || 'GST Billing & Expenses';
   const logoSrc = settingsData?.settings?.logo_r2_key
     ? `/p/logo?v=${encodeURIComponent(settingsData.settings.logo_r2_key)}`
-    : '/logo.png';
+    : null;
+  const logoInitial = businessName.trim().charAt(0).toUpperCase() || 'B';
 
   const isStaff = user.role === 'staff';
   const visibleMainNav = isStaff ? MAIN_NAV.filter((i) => i.to !== '/reports') : MAIN_NAV;
@@ -77,14 +78,17 @@ export function Layout({ user }: { user: AuthUser }) {
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex md:flex-col md:w-60 md:fixed md:inset-y-0 bg-[#3B2314] text-[#FAF7F2] border-r border-[#2A1A10]">
         <div className="px-5 py-5 flex items-center gap-3 border-b border-white/10">
-          <img
-            src={logoSrc}
-            alt={businessName}
-            className="w-10 h-10 rounded-xl object-cover bg-white/95 p-0.5"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = '/logo.png';
-            }}
-          />
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt={businessName}
+              className="w-10 h-10 rounded-xl object-cover bg-white/95 p-0.5"
+            />
+          ) : (
+            <div className="w-10 h-10 rounded-xl bg-white/95 text-[#3B2314] font-display font-bold text-lg flex items-center justify-center shrink-0">
+              {logoInitial}
+            </div>
+          )}
           <div className="min-w-0">
             <p className="font-display text-sm font-semibold leading-tight truncate">
               {businessName}
@@ -193,14 +197,17 @@ export function Layout({ user }: { user: AuthUser }) {
       {/* Mobile Top Bar */}
       <header className="md:hidden sticky top-0 z-20 flex items-center justify-between px-4 py-3 bg-[#3B2314] text-white shadow-sm">
         <div className="flex items-center gap-2.5">
-          <img
-            src={logoSrc}
-            alt={businessName}
-            className="w-8 h-8 rounded-lg object-cover bg-white p-0.5"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = '/logo.png';
-            }}
-          />
+          {logoSrc ? (
+            <img
+              src={logoSrc}
+              alt={businessName}
+              className="w-8 h-8 rounded-lg object-cover bg-white p-0.5"
+            />
+          ) : (
+            <div className="w-8 h-8 rounded-lg bg-white text-[#3B2314] font-display font-bold text-sm flex items-center justify-center shrink-0">
+              {logoInitial}
+            </div>
+          )}
           <span className="font-display text-base font-semibold truncate">{businessName}</span>
         </div>
         <div className="flex items-center gap-1.5">

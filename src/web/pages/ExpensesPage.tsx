@@ -67,6 +67,11 @@ const TYPE_BADGE: Record<Expense['expense_type'], string> = {
   capital: 'bg-stone-100 text-stone-700 border-stone-300',
 };
 
+const FIXED_BILL_CATEGORIES = EXPENSE_CATEGORIES.operating.filter((c) => c !== 'Electricity');
+const DEFAULT_FIXED_BILL_CATEGORY = FIXED_BILL_CATEGORIES.includes('Rent')
+  ? 'Rent'
+  : (FIXED_BILL_CATEGORIES[0] ?? 'Rent');
+
 export function ExpensesPage({ user }: { user: AuthUser }) {
   const canDelete = user.role === 'superadmin' || user.role === 'admin';
   const [view, setView] = useState<'list' | 'trends'>('list');
@@ -86,7 +91,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
 
   const [showAddRecurring, setShowAddRecurring] = useState(false);
   const [recTitle, setRecTitle] = useState('');
-  const [recCategory, setRecCategory] = useState('Electricity');
+  const [recCategory, setRecCategory] = useState(DEFAULT_FIXED_BILL_CATEGORY);
   const [recVendor, setRecVendor] = useState('');
   const [recAmount, setRecAmount] = useState('');
   const [recDay, setRecDay] = useState('1');
@@ -137,7 +142,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
     await createRecurring.mutateAsync({
       title: recTitle.trim(),
       expense_type: 'operating',
-      category: recCategory.trim() || 'Electricity',
+      category: recCategory.trim() || DEFAULT_FIXED_BILL_CATEGORY,
       vendor_name: recVendor.trim() || null,
       default_amount_paise: paise,
       payment_mode: 'upi',
@@ -145,6 +150,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
     });
     setShowAddRecurring(false);
     setRecTitle('');
+    setRecCategory(DEFAULT_FIXED_BILL_CATEGORY);
     setRecVendor('');
     setRecAmount('');
   }
@@ -219,8 +225,10 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
 
             {recurringList.length === 0 ? (
               <p className="text-xs text-[#7C6A5C]">
-                Add recurring overheads like <strong>Electricity</strong>, <strong>Rent</strong>, or{' '}
-                <strong>Gas</strong> for 1-tap monthly logging.
+                Add fixed monthly overheads like <strong>Rent</strong>,{' '}
+                <strong>Internet &amp; Phone</strong>, or <strong>Staff / Helper</strong> for 1-tap
+                logging. For variable bills like Electricity, use <strong>Repeat</strong> on a past
+                expense.
               </p>
             ) : (
               <div className="flex flex-wrap gap-2">
@@ -486,6 +494,29 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
                       )}
                       <button
                         onClick={() => {
+                          setEditing(null);
+                          setPrefill({
+                            expense_type: exp.expense_type,
+                            category: exp.category,
+                            title: exp.title,
+                            vendor_name: exp.vendor_name,
+                            amount_paise: exp.amount_paise,
+                            payment_mode: exp.payment_mode,
+                            quantity: exp.quantity,
+                            unit: exp.unit,
+                            notes: exp.notes,
+                            isRepeat: true,
+                            sourceDate: exp.expense_date,
+                          });
+                          setModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#E6DDD0] bg-[#FAF7F2] px-2 py-1 text-[11px] font-semibold text-[#3B2314] hover:bg-[#F1ECE3] cursor-pointer"
+                        title="Repeat expense with today's date"
+                      >
+                        <Repeat className="w-3 h-3" /> Repeat
+                      </button>
+                      <button
+                        onClick={() => {
                           setEditing(exp);
                           setPrefill(null);
                           setModalOpen(true);
@@ -717,7 +748,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
               <input
                 value={recTitle}
                 onChange={(e) => setRecTitle(e.target.value)}
-                placeholder="Name (e.g. Electricity Bill, Shop Rent)"
+                placeholder="Name (e.g. Shop Rent, Wi-Fi / Internet)"
                 required
                 className="w-full rounded-xl border border-[#E6DDD0] bg-[#FAF7F2] px-3 py-2 text-sm"
               />
@@ -726,7 +757,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
                 onChange={(e) => setRecCategory(e.target.value)}
                 className="w-full rounded-xl border border-[#E6DDD0] bg-[#FAF7F2] px-3 py-2 text-sm"
               >
-                {EXPENSE_CATEGORIES.operating.map((c) => (
+                {FIXED_BILL_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
@@ -735,7 +766,7 @@ export function ExpensesPage({ user }: { user: AuthUser }) {
               <input
                 value={recVendor}
                 onChange={(e) => setRecVendor(e.target.value)}
-                placeholder="Vendor (e.g. MSPDCL)"
+                placeholder="Vendor (e.g. Landlord, ISP)"
                 className="w-full rounded-xl border border-[#E6DDD0] bg-[#FAF7F2] px-3 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-2">

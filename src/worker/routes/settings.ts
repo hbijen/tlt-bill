@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
 import type { AppEnv } from '../types';
-import { requireAdminOrSuperadmin, requireAuth, requireSuperadmin } from '../middleware/auth';
+import { requireAdminOrSuperadmin, requireAuth } from '../middleware/auth';
 import { logAudit } from '../lib/audit';
 import { validateRasterImage } from '../lib/upload';
 
@@ -82,7 +82,7 @@ settingsRoutes.patch('/', requireAdminOrSuperadmin, zValidator('json', patchSche
   return c.json({ settings: updated });
 });
 
-settingsRoutes.put('/logo', requireSuperadmin, async (c) => {
+settingsRoutes.put('/logo', requireAdminOrSuperadmin, async (c) => {
   const reqContentType = (c.req.header('content-type') || '').toLowerCase();
   let logoBuf: ArrayBuffer;
   let qrLogoBuf: ArrayBuffer | null = null;
@@ -151,15 +151,21 @@ settingsRoutes.put('/logo', requireSuperadmin, async (c) => {
   }
 
   const now = new Date().toISOString();
-  const updated = await c.env.DB.prepare(
-    `UPDATE settings SET logo_r2_key = ?, qr_logo_r2_key = ?, updated_at = ? WHERE id = 1 RETURNING *`
-  )
-    .bind(logoKey, qrLogoKey, now)
-    .first();
+  const updated = qrLogoKey
+    ? await c.env.DB.prepare(
+        `UPDATE settings SET logo_r2_key = ?, qr_logo_r2_key = ?, updated_at = ? WHERE id = 1 RETURNING *`
+      )
+        .bind(logoKey, qrLogoKey, now)
+        .first()
+    : await c.env.DB.prepare(
+        `UPDATE settings SET logo_r2_key = ?, updated_at = ? WHERE id = 1 RETURNING *`
+      )
+        .bind(logoKey, now)
+        .first();
 
   const keysToDelete: string[] = [];
   if (prev?.logo_r2_key && prev.logo_r2_key !== logoKey) keysToDelete.push(prev.logo_r2_key);
-  if (prev?.qr_logo_r2_key && prev.qr_logo_r2_key !== qrLogoKey) {
+  if (qrLogoKey && prev?.qr_logo_r2_key && prev.qr_logo_r2_key !== qrLogoKey) {
     keysToDelete.push(prev.qr_logo_r2_key);
   }
   if (keysToDelete.length > 0) {
@@ -179,13 +185,133 @@ settingsRoutes.put('/logo', requireSuperadmin, async (c) => {
       : 'Uploaded new business logo to R2',
   });
 
+  const effectiveQrKey = qrLogoKey ?? prev?.qr_logo_r2_key ?? null;
   return c.json({
     settings: updated,
     logoUrl: `/p/logo?v=${encodeURIComponent(logoKey)}`,
-    qrLogoUrl: qrLogoKey
-      ? `/p/logo?variant=qr&v=${encodeURIComponent(qrLogoKey)}`
-      : `/p/logo?variant=qr&v=${encodeURIComponent(logoKey)}`,
+    qrLogoUrl: effectiveQrKey
+      ? `/p/logo?variant=qr&v=${encodeURIComponent(effectiveQrKey)}`
+      : null,
   });
+});
+
+settingsRoutes.put('/qr-logo', requireAdminOrSuperadmin, async (c) => {
+  const reqContentType = (c.req.header('content-type') || '').toLowerCase();
+  let qrLogoBuf: ArrayBuffer;
+
+  if (reqContentType.includes('multipart/form-data')) {
+    const formData = await c.req.formData();
+    const entry = formData.get('qrLogo') ?? formData.get('logo');
+    if (!(entry instanceof File)) {
+      return c.json({ error: 'QR logo file field "qrLogo" is required' }, 400);
+    }
+    qrLogoBuf = await entry.arrayBuffer();
+  } else {
+    qrLogoBuf = await c.req.arrayBuffer();
+  }
+
+  if (qrLogoBuf.byteLength === 0 || qrLogoBuf.byteLength > 2 * 1024 * 1024) {
+    return c.json({ error: 'QR logo must be between 1 byte and 2 MB' }, 400);
+  }
+  const detectedQr = validateRasterImage(qrLogoBuf);
+  if (!detectedQr) {
+    return c.json({ error: 'QR logo must be a valid PNG, JPEG, or WebP image' }, 400);
+  }
+
+  const prev = await c.env.DB.prepare(
+    `SELECT qr_logo_r2_key FROM settings WHERE id = 1`
+  ).first<{ qr_logo_r2_key: string | null }>();
+
+  const ts = Date.now();
+  const qrLogoKey = `branding/logo-qr-${ts}.${detectedQr.ext}`;
+
+  await c.env.STORAGE.put(qrLogoKey, qrLogoBuf, {
+    httpMetadata: {
+      contentType: detectedQr.contentType,
+      cacheControl: 'public, max-age=31536000, immutable',
+    },
+  });
+
+  const now = new Date().toISOString();
+  const updated = await c.env.DB.prepare(
+    `UPDATE settings SET qr_logo_r2_key = ?, updated_at = ? WHERE id = 1 RETURNING *`
+  )
+    .bind(qrLogoKey, now)
+    .first();
+
+  if (prev?.qr_logo_r2_key && prev.qr_logo_r2_key !== qrLogoKey) {
+    try {
+      await c.env.STORAGE.delete(prev.qr_logo_r2_key);
+    } catch {
+      // Best-effort cleanup of replaced QR logo
+    }
+  }
+
+  await logAudit(c.env.DB, c.get('user'), {
+    action: 'settings.qr_logo_upload',
+    entityType: 'settings',
+    entityId: '1',
+    summary: 'Uploaded QR center logo to R2',
+  });
+
+  return c.json({
+    settings: updated,
+    qrLogoUrl: `/p/logo?variant=qr&v=${encodeURIComponent(qrLogoKey)}`,
+  });
+});
+
+settingsRoutes.delete('/logo', requireAdminOrSuperadmin, async (c) => {
+  const target = c.req.query('target') === 'qr' ? 'qr' : 'logo';
+  const prev = await c.env.DB.prepare(
+    `SELECT logo_r2_key, qr_logo_r2_key FROM settings WHERE id = 1`
+  ).first<{
+    logo_r2_key: string | null;
+    qr_logo_r2_key: string | null;
+  }>();
+
+  const now = new Date().toISOString();
+  let updated: Record<string, unknown> | null;
+  if (target === 'qr') {
+    updated = await c.env.DB.prepare(
+      `UPDATE settings SET qr_logo_r2_key = NULL, updated_at = ? WHERE id = 1 RETURNING *`
+    )
+      .bind(now)
+      .first();
+    if (prev?.qr_logo_r2_key) {
+      try {
+        await c.env.STORAGE.delete(prev.qr_logo_r2_key);
+      } catch {
+        // Best-effort cleanup of removed QR logo
+      }
+    }
+    await logAudit(c.env.DB, c.get('user'), {
+      action: 'settings.qr_logo_remove',
+      entityType: 'settings',
+      entityId: '1',
+      summary: 'Removed QR center logo',
+    });
+  } else {
+    updated = await c.env.DB.prepare(
+      `UPDATE settings SET logo_r2_key = NULL, updated_at = ? WHERE id = 1 RETURNING *`
+    )
+      .bind(now)
+      .first();
+    if (prev?.logo_r2_key) {
+      try {
+        await c.env.STORAGE.delete(prev.logo_r2_key);
+      } catch {
+        // Best-effort cleanup of removed business logo
+      }
+    }
+    await logAudit(c.env.DB, c.get('user'), {
+      action: 'settings.logo_remove',
+      entityType: 'settings',
+      entityId: '1',
+      summary: 'Removed business logo',
+    });
+  }
+
+  return c.json({ settings: updated });
 });
 
 export default settingsRoutes;

@@ -130,6 +130,7 @@ const styles = StyleSheet.create({
   qrImage: {
     width: 84,
     height: 84,
+    borderRadius: 4,
   },
   qrMeta: {
     maxWidth: 160,

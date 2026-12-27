@@ -34,27 +34,6 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-function drawRoundedRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
 export async function generateUpiQrDataUrl(
   params: UpiUriParams & { qrLogoUrl?: string | null }
 ): Promise<string | null> {
@@ -82,20 +61,50 @@ export async function generateUpiQrDataUrl(
       const img = await loadImage(params.qrLogoUrl);
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        const padSize = 54; // ~22.5% of 240px (safe under Level H 30% ECC)
-        const logoSize = 44;
-        const padX = Math.round((size - padSize) / 2);
-        const padY = Math.round((size - padSize) / 2);
+        // Preserve aspect ratio within 48×48 (safe under Level H 30% ECC on 240px QR)
+        const maxLogoSize = 48;
+        const srcW = Math.max(1, img.naturalWidth || maxLogoSize);
+        const srcH = Math.max(1, img.naturalHeight || maxLogoSize);
+        const scale = Math.min(maxLogoSize / srcW, maxLogoSize / srcH);
+        const drawW = Math.max(1, Math.round(srcW * scale));
+        const drawH = Math.max(1, Math.round(srcH * scale));
+        const logoX = Math.round((size - drawW) / 2);
+        const logoY = Math.round((size - drawH) / 2);
 
-        ctx.fillStyle = '#FFFFFF';
-        drawRoundedRect(ctx, padX, padY, padSize, padSize, 8);
-        ctx.fill();
+        // Build a tight shape-hugging white halo from the logo's alpha silhouette
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = drawW;
+        maskCanvas.height = drawH;
+        const maskCtx = maskCanvas.getContext('2d');
+        if (maskCtx) {
+          maskCtx.imageSmoothingEnabled = true;
+          maskCtx.imageSmoothingQuality = 'high';
+          maskCtx.drawImage(img, 0, 0, drawW, drawH);
+          maskCtx.globalCompositeOperation = 'source-in';
+          maskCtx.fillStyle = '#FFFFFF';
+          maskCtx.fillRect(0, 0, drawW, drawH);
 
-        const logoX = Math.round((size - logoSize) / 2);
-        const logoY = Math.round((size - logoSize) / 2);
+          const halo = 2.5;
+          const diag = halo * 0.7071;
+          const offsets: [number, number][] = [
+            [-halo, 0],
+            [halo, 0],
+            [0, -halo],
+            [0, halo],
+            [-diag, -diag],
+            [diag, -diag],
+            [-diag, diag],
+            [diag, diag],
+            [0, 0],
+          ];
+          for (const [ox, oy] of offsets) {
+            ctx.drawImage(maskCanvas, logoX + ox, logoY + oy, drawW, drawH);
+          }
+        }
+
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, logoX, logoY, logoSize, logoSize);
+        ctx.drawImage(img, logoX, logoY, drawW, drawH);
       }
     } catch {
       // Render plain scannable QR if logo fails to load

@@ -7,9 +7,8 @@ export async function createMinimizedQrLogo(file: File, size = 64): Promise<Blob
     throw new Error('Could not initialize canvas to resize QR logo');
   }
 
-  // Crisp white backing so dark QR modules never bleed through transparent corners
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, size, size);
+  // Preserve transparency so non-rectangular logos do not get a baked-in white box
+  ctx.clearRect(0, 0, size, size);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
 
@@ -49,13 +48,14 @@ export async function createMinimizedQrLogo(file: File, size = 64): Promise<Blob
     cleanup?.();
   }
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) reject(new Error('Could not encode minimized QR logo'));
-        else resolve(blob);
-      },
-      'image/png'
-    );
-  });
+  const toBlob = (type: string, quality?: number) =>
+    new Promise<Blob | null>((resolve) => canvas.toBlob((b) => resolve(b), type, quality));
+
+  // Prefer transparent WebP for smaller size; fall back to transparent PNG
+  const webp = await toBlob('image/webp', 0.85);
+  if (webp && webp.type === 'image/webp') return webp;
+
+  const png = await toBlob('image/png');
+  if (!png) throw new Error('Could not encode minimized QR logo');
+  return png;
 }

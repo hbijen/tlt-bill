@@ -137,7 +137,7 @@ pub.get('/logo', async (c) => {
   }>();
 
   const targetKey = isQrVariant
-    ? settings?.qr_logo_r2_key || settings?.logo_r2_key || null
+    ? settings?.qr_logo_r2_key || null
     : settings?.logo_r2_key || null;
 
   if (targetKey) {
@@ -155,12 +155,9 @@ pub.get('/logo', async (c) => {
       return new Response(obj.body, { status: 200, headers });
     }
   }
-  return new Response(null, {
-    status: 302,
-    headers: {
-      location: isQrVariant ? '/logo-qr.png' : '/logo.png',
-      'cache-control': 'public, max-age=3600',
-    },
+  return new Response('Logo not set', {
+    status: 404,
+    headers: { 'cache-control': 'no-cache' },
   });
 });
 

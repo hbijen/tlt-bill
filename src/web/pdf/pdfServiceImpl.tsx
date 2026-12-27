@@ -6,21 +6,18 @@ import { generateUpiQrDataUrl } from './upiQr';
 import { apiUploadBinary } from '../lib/api';
 import type { Client, Invoice, LineItem, Payment, Quote, Settings } from '../lib/types';
 
-function resolveLogoUrl(settings: Settings): string {
+function resolveLogoUrl(settings: Settings): string | undefined {
   if (!settings.logo_r2_key) {
-    return `${window.location.origin}/logo.png`;
+    return undefined;
   }
   return `${window.location.origin}/p/logo?v=${encodeURIComponent(settings.logo_r2_key)}`;
 }
 
-function resolveQrLogoUrl(settings: Settings): string {
-  if (settings.qr_logo_r2_key) {
-    return `${window.location.origin}/p/logo?variant=qr&v=${encodeURIComponent(settings.qr_logo_r2_key)}`;
+function resolveQrLogoUrl(settings: Settings): string | null {
+  if (!settings.qr_logo_r2_key) {
+    return null;
   }
-  if (settings.logo_r2_key) {
-    return `${window.location.origin}/p/logo?v=${encodeURIComponent(settings.logo_r2_key)}`;
-  }
-  return `${window.location.origin}/logo-qr.png`;
+  return `${window.location.origin}/p/logo?variant=qr&v=${encodeURIComponent(settings.qr_logo_r2_key)}`;
 }
 
 export async function renderAndUploadInvoicePdf(args: {

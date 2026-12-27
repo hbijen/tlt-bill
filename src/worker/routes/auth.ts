@@ -639,8 +639,6 @@ auth.delete('/invites/:id', requireAuth, requireSuperadmin, async (c) => {
 
 auth.get('/users', requireAuth, requireAdminOrSuperadmin, async (c) => {
   const actor = c.get('user');
-  const whereClause =
-    actor.role === 'superadmin' ? `u.role != 'superadmin'` : `u.role = 'staff'`;
   const rows = await c.env.DB.prepare(
     `SELECT u.id, u.label, u.role, u.is_active, u.created_at,
             (u.pin_hash IS NOT NULL) AS has_pin,
@@ -650,11 +648,17 @@ auth.get('/users', requireAuth, requireAdminOrSuperadmin, async (c) => {
              WHERE ic.target_user_id = u.id AND ic.used_at IS NULL
              ORDER BY ic.created_at DESC LIMIT 1) AS pending_code_hint
      FROM users u
-     WHERE ${whereClause}
+     WHERE u.role != 'superadmin'
      ORDER BY u.is_active DESC, LOWER(u.label) ASC`
-  ).all();
+  ).all<any>();
 
-  return c.json({ users: rows.results ?? [] });
+  const users = (rows.results ?? []).map((u) => ({
+    ...u,
+    pending_code_hint:
+      actor.role === 'superadmin' || u.role === 'staff' ? u.pending_code_hint : null,
+  }));
+
+  return c.json({ users });
 });
 
 auth.post(
@@ -836,18 +840,40 @@ auth.patch(
     const targetId = c.req.param('id');
     const data = c.req.valid('json');
 
-    const target = await c.env.DB.prepare(`SELECT id, role FROM users WHERE id = ?`)
+    const target = await c.env.DB.prepare(`SELECT id, label, role FROM users WHERE id = ?`)
       .bind(targetId)
-      .first<{ id: string; role: string }>();
+      .first<{ id: string; label: string; role: string }>();
     if (!target) return c.json({ error: 'User not found' }, 404);
-    if (!canManageRole(actor.role, target.role)) {
+
+    const isSelfRenameOnly =
+      targetId === actor.id && data.label !== undefined && data.is_active === undefined;
+    if (!isSelfRenameOnly && !canManageRole(actor.role, target.role)) {
       return c.json({ error: 'You do not have permission to modify this user.' }, 403);
     }
 
-    if (data.label !== undefined) {
-      await c.env.DB.prepare(`UPDATE users SET label = ? WHERE id = ?`)
+    if (data.label !== undefined && data.label !== target.label) {
+      const dup = await c.env.DB.prepare(
+        `SELECT id FROM users WHERE LOWER(label) = LOWER(?) AND is_active = 1 AND id != ?`
+      )
         .bind(data.label, targetId)
-        .run();
+        .first();
+      if (dup) {
+        return c.json({ error: `An active user named "${data.label}" already exists.` }, 409);
+      }
+
+      await c.env.DB.batch([
+        c.env.DB.prepare(`UPDATE users SET label = ? WHERE id = ?`).bind(data.label, targetId),
+        c.env.DB.prepare(
+          `UPDATE invite_codes SET label = ? WHERE target_user_id = ? AND used_at IS NULL`
+        ).bind(data.label, targetId),
+      ]);
+
+      await logAudit(c.env.DB, actor, {
+        action: 'user.rename',
+        entityType: 'user',
+        entityId: targetId,
+        summary: `Renamed user "${target.label}" to "${data.label}"`,
+      });
     }
     if (data.is_active !== undefined) {
       await c.env.DB.prepare(`UPDATE users SET is_active = ? WHERE id = ?`)
@@ -879,17 +905,28 @@ auth.patch(
 auth.get('/sessions', requireAuth, requireAdminOrSuperadmin, async (c) => {
   const actor = c.get('user');
   const currentSessionId = c.get('sessionId');
-  const roleFilter = actor.role === 'superadmin' ? '1=1' : `u.role = 'staff'`;
-  const rows = await c.env.DB.prepare(
-    `SELECT s.id, s.label, s.user_agent, s.created_at, s.last_used_at, s.revoked_at,
-            u.label AS user_label, u.role AS user_role,
-            (u.pin_hash IS NOT NULL) AS has_pin
-     FROM sessions s
-     JOIN users u ON u.id = s.user_id
-     WHERE ${roleFilter}
-     ORDER BY s.revoked_at IS NOT NULL, s.last_used_at DESC
-     LIMIT 100`
-  ).all();
+  const stmt =
+    actor.role === 'superadmin'
+      ? c.env.DB.prepare(
+          `SELECT s.id, s.label, s.user_agent, s.created_at, s.last_used_at, s.revoked_at,
+                  u.label AS user_label, u.role AS user_role,
+                  (u.pin_hash IS NOT NULL) AS has_pin
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           ORDER BY s.revoked_at IS NOT NULL, s.last_used_at DESC
+           LIMIT 100`
+        )
+      : c.env.DB.prepare(
+          `SELECT s.id, s.label, s.user_agent, s.created_at, s.last_used_at, s.revoked_at,
+                  u.label AS user_label, u.role AS user_role,
+                  (u.pin_hash IS NOT NULL) AS has_pin
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE u.role = 'staff' OR s.user_id = ?
+           ORDER BY s.revoked_at IS NOT NULL, s.last_used_at DESC
+           LIMIT 100`
+        ).bind(actor.id);
+  const rows = await stmt.all();
   return c.json({
     currentSessionId,
     sessions: rows.results ?? [],

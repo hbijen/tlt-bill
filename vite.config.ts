@@ -41,8 +41,14 @@ export default defineConfig({
           ) {
             return 'pdf-fontkit';
           }
+          if (id.includes('/node_modules/yoga-layout/')) {
+            return 'pdf-yoga';
+          }
+          if (/\/node_modules\/(@react-pdf\/reconciler|react-reconciler)\//.test(id)) {
+            return 'pdf-reconciler';
+          }
           if (
-            /\/node_modules\/(@react-pdf\/|yoga-layout|react-reconciler|jay-peg|abs-svg-path|color-string|hsl-to-hex|queue)/.test(
+            /\/node_modules\/(@react-pdf\/|jay-peg|abs-svg-path|color-string|hsl-to-hex|queue)/.test(
               id
             )
           ) {

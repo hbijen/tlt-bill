@@ -230,6 +230,8 @@ export function useResetUserPinMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['auth', 'users'] });
       qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'status'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
 }
@@ -245,6 +247,8 @@ export function useUpdateUserMutation() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['auth', 'users'] });
       qc.invalidateQueries({ queryKey: ['auth', 'sessions'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'status'] });
+      qc.invalidateQueries({ queryKey: ['audit'] });
     },
   });
 }
@@ -286,15 +290,44 @@ export function useUploadLogoMutation() {
     mutationFn: async (file: File) => {
       const fd = new FormData();
       fd.append('logo', file, file.name || 'logo.png');
-      try {
-        const qrBlob = await createMinimizedQrLogo(file, 64);
-        fd.append('qrLogo', qrBlob, 'logo-qr.png');
-      } catch {
-        // Fallback: upload main logo only if canvas resize fails
-      }
       return apiUploadForm('/api/settings/logo', fd, 'PUT');
     },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'status'] });
+    },
+  });
+}
+
+export function useUploadQrLogoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData();
+      try {
+        const qrBlob = await createMinimizedQrLogo(file, 64);
+        const filename = qrBlob.type === 'image/webp' ? 'logo-qr.webp' : 'logo-qr.png';
+        fd.append('qrLogo', qrBlob, filename);
+      } catch {
+        fd.append('qrLogo', file, file.name || 'logo-qr.png');
+      }
+      return apiUploadForm('/api/settings/qr-logo', fd, 'PUT');
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['settings'] }),
+  });
+}
+
+export function useDeleteLogoMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (target: 'logo' | 'qr') =>
+      apiFetch<{ settings: Settings }>(`/api/settings/logo?target=${target}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['settings'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'status'] });
+    },
   });
 }
 

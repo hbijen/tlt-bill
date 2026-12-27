@@ -31,6 +31,8 @@ export interface ExpensePrefill {
   unit?: string | null;
   recurring_id?: string | null;
   notes?: string | null;
+  isRepeat?: boolean;
+  sourceDate?: string | null;
 }
 
 interface ExpenseModalProps {
@@ -221,12 +223,22 @@ export function ExpenseModal({
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 border-b border-[#E6DDD0] bg-white rounded-t-3xl">
           <div>
             <h3 className="font-display text-lg font-semibold text-[#3B2314]">
-              {isEdit ? 'Edit Expense' : prefill?.recurring_id ? 'Log Fixed Monthly Bill' : 'Log Expense'}
+              {isEdit
+                ? 'Edit Expense'
+                : prefill?.recurring_id
+                  ? 'Log Fixed Monthly Bill'
+                  : prefill?.isRepeat
+                    ? 'Repeat Expense'
+                    : 'Log Expense'}
             </h3>
             <p className="text-xs text-[#7C6A5C]">
               {defaultInvoiceLabel
                 ? `Linked to ${defaultInvoiceLabel}`
-                : 'Ingredients, fulfillment, operating & capital costs'}
+                : prefill?.isRepeat
+                  ? prefill.sourceDate
+                    ? `Copied from ${formatDateIN(prefill.sourceDate)} · date set to today (editable)`
+                    : 'Copied from past expense · date set to today (editable)'
+                  : 'Ingredients, fulfillment, operating & capital costs'}
             </p>
           </div>
           <button
@@ -282,7 +294,7 @@ export function ExpenseModal({
                 expenseType === 'ingredient'
                   ? 'Type new or pick past ingredient...'
                   : expenseType === 'operating'
-                    ? 'e.g. MSPDCL Electricity Bill'
+                    ? 'e.g. Monthly Electricity Bill'
                     : expenseType === 'capital'
                       ? 'e.g. Deck Oven / Stand Mixer'
                       : 'e.g. Delivery rider / Custom cake topper'
@@ -423,7 +435,7 @@ export function ExpenseModal({
               type="text"
               value={vendorName}
               onChange={(e) => setVendorName(e.target.value)}
-              placeholder="e.g. Classic Wholesale / MSPDCL"
+              placeholder="e.g. Wholesale Market / Utility"
               className="w-full rounded-xl border border-[#E6DDD0] bg-white px-3 py-2 text-sm"
             />
             <datalist id="tlt-expense-vendors">
@@ -537,7 +549,7 @@ export function ExpenseModal({
           {error && <p className="text-xs text-rose-600">{error}</p>}
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            {!isEdit && !prefill?.recurring_id && (
+            {!isEdit && !prefill?.recurring_id && !prefill?.isRepeat && (
               <button
                 type="button"
                 disabled={busy}
